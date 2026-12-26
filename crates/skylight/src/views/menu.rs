@@ -17,6 +17,7 @@ const FOOT: f32 = 14.0;
 /// More rows than this scroll.
 /// Room for the first page with an update on top of it.
 const SHOWN: usize = 10;
+const VIEWPORT: f32 = ROW * SHOWN as f32;
 const GREEN: (f32, f32, f32) = (0.19, 0.82, 0.35);
 const RED: (f32, f32, f32) = (1.0, 0.27, 0.23);
 
@@ -306,7 +307,7 @@ pub enum End {
 
 pub struct Row {
     pub label: String,
-    /// Small second line.
+    /// Help text below the label.
     pub note: String,
     pub end: End,
     pub pick: Option<Pick>,
@@ -329,6 +330,7 @@ pub struct Menu {
     pub page: Page,
     title: &'static str,
     rows: Vec<Row>,
+    heights: Vec<f32>,
     /// First row on screen, and scroll distance short of a full row.
     from: usize,
     rest: f32,
@@ -342,12 +344,12 @@ pub struct Menu {
 
 impl Menu {
     pub fn new(ui: &Ui, main: &Shape) -> Result<Self> {
-        let card = ui.layer((W, HEAD + ROW * SHOWN as f32 + FOOT), |_| Ok(()))?;
+        let card = ui.layer((W, HEAD + VIEWPORT + FOOT), |_| Ok(()))?;
         card.visual.SetOffset(ui.v3((left(W), 0.0)))?;
         main.content.Children()?.InsertAtTop(&card.visual)?;
         let bubble = ui.layer((PILL, PILL), |_| Ok(()))?;
         Ok(Self {
-            wide_card: W,
+            wide_card: W, heights: vec![],
             page: Page::Main, title: "", rows: vec![], from: 0, rest: 0.0, over: None, pick: None, card, bubble,
         })
     }
@@ -357,14 +359,26 @@ impl Menu {
     }
 
     pub fn fill(&mut self, ui: &Ui, page: Page, title: &'static str, rows: Vec<Row>) -> Result<()> {
+        let changed = page != self.page;
         if page != self.page {
             self.from = 0;
+            self.rest = 0.0;
             self.over = None;
             self.card.pulse(ui)?;
         }
         self.page = page;
         self.title = title;
         self.rows = rows;
+        self.measure_rows(ui)?;
+        if changed {
+            self.from = 0;
+        } else {
+            let from = self.from.min(last_start(&self.heights));
+            if from != self.from {
+                self.rest = 0.0;
+            }
+            self.from = from;
+        }
         self.draw(ui)
     }
 
@@ -378,9 +392,17 @@ impl Menu {
     }
 
     fn row_at(&self, x: f32, y: f32) -> Option<usize> {
-        let row = ((y - HEAD) / ROW).floor();
-        let inside = row >= 0.0 && row < SHOWN as f32 && (0.0..=self.wide_card).contains(&x);
-        Some(self.from + row as usize).filter(|r| inside && *r < self.rows.len())
+        let mut below = y - HEAD;
+        if below < 0.0 || below >= VIEWPORT || !(0.0..=self.wide_card).contains(&x) {
+            return None;
+        }
+        for (i, height) in self.heights.iter().enumerate().skip(self.from) {
+            if below < *height {
+                return Some(i);
+            }
+            below -= *height;
+        }
+        None
     }
 
     fn draw(&self, ui: &Ui) -> Result<()> {
@@ -391,26 +413,41 @@ impl Menu {
             }
             let x = if sub { PAD + 22.0 } else { PAD };
             c.text.draw(c.dc, self.title, style(17.0, 680.0, Align::Left), (x, 15.0, 250.0, 26.0), &c.white(1.0)?)?;
-            for (i, row) in self.rows.iter().enumerate().skip(self.from).take(SHOWN) {
-                self.draw_row(c, row, HEAD + (i - self.from) as f32 * ROW, self.over == Some(i))?;
+            let mut y = HEAD;
+            for (i, row) in self.rows.iter().enumerate().skip(self.from) {
+                if y >= HEAD + VIEWPORT {
+                    break;
+                }
+                let height = self.heights[i];
+                let visible = height.min(HEAD + VIEWPORT - y);
+                self.draw_row(c, row, y, height, visible, self.over == Some(i))?;
+                y += height;
             }
             Ok(())
         })
     }
 
-    fn draw_row(&self, c: &Canvas, row: &Row, y: f32, over: bool) -> Result<()> {
+    fn draw_row(&self, c: &Canvas, row: &Row, y: f32, height: f32, visible: f32, over: bool) -> Result<()> {
         let width = self.wide_card;
         if over && row.pick.is_some() {
-            c.pill((PAD - 12.0, y + 1.0, width - PAD * 2.0 + 24.0, ROW - 2.0), &c.white(0.1)?);
+            if visible > 2.0 {
+                c.pill((PAD - 12.0, y + 1.0, width - PAD * 2.0 + 24.0, visible - 2.0), &c.white(0.1)?);
+            }
         }
-        let middle = y + ROW / 2.0;
+        let middle = y + visible / 2.0;
         let quit = row.pick == Some(Pick::Quit);
         let ink = if quit { c.color(RED, 1.0)? } else { c.white(if row.pick.is_some() { 1.0 } else { 0.5 })? };
         let w = width - PAD * 2.0 - if row.end == End::Nothing { 0.0 } else { 60.0 };
-        let high = if row.note.is_empty() { ROW } else { 26.0 };
+        let high = (if row.note.is_empty() { height } else { 26.0 }).min(visible);
         c.text.draw(c.dc, &row.label, style(15.0, 500.0, Align::Left), (PAD, y, w, high), &ink)?;
         if !row.note.is_empty() {
-            c.text.draw(c.dc, &row.note, style(11.5, 500.0, Align::Left), (PAD, y + 22.0, w, 16.0), &c.white(0.5)?)?;
+            c.text.wrap(
+                c.dc,
+                &row.note,
+                style(11.5, 500.0, Align::Left),
+                (PAD, y + 22.0, w, (height - 26.0).min(visible - 22.0).max(0.0)),
+                &c.white(0.5)?,
+            )?;
         }
         match row.end {
             End::Switch(on) => {
@@ -423,10 +460,24 @@ impl Menu {
             }
             End::More => icon(c, &icons::MORE, (width - PAD - 6.0, middle), 18.0, 0.45),
             End::Word(word) => {
-                c.text.draw(c.dc, word, style(15.0, 600.0, Align::Right), (width - PAD - 80.0, y, 80.0, ROW), &c.white(0.55)?)
+                c.text.draw(c.dc, word, style(15.0, 600.0, Align::Right), (width - PAD - 80.0, y, 80.0, visible), &c.white(0.55)?)
             }
             End::Nothing => Ok(()),
         }
+    }
+
+    fn measure_rows(&mut self, ui: &Ui) -> Result<()> {
+        let style = style(11.5, 500.0, Align::Left);
+        let width = self.wide_card;
+        self.heights = self.rows.iter().map(|row| {
+            if row.note.is_empty() {
+                return Ok(ROW);
+            }
+            let note_width = width - PAD * 2.0 - if row.end == End::Nothing { 0.0 } else { 60.0 };
+            let note_height = ui.text.height(&row.note, style, note_width)?;
+            Ok(ROW.max(22.0 + note_height + 4.0))
+        }).collect::<Result<Vec<_>>>()?;
+        Ok(())
     }
 }
 
@@ -436,7 +487,8 @@ impl Activity for Menu {
     }
 
     fn size(&self, _: Form) -> (f32, f32) {
-        (self.wide_card, HEAD + ROW * self.rows.len().clamp(1, SHOWN) as f32 + FOOT)
+        let height = self.heights.iter().sum::<f32>().min(VIEWPORT).max(ROW);
+        (self.wide_card, HEAD + height + FOOT)
     }
 
     fn arrange(&mut self, ui: &Ui, form: Form) -> Result<()> {
@@ -448,7 +500,13 @@ impl Activity for Menu {
             return Ok(());
         }
         self.wide_card = col.width;
-        self.card.resize(ui, (col.width, HEAD + ROW * SHOWN as f32 + FOOT))?;
+        self.measure_rows(ui)?;
+        let from = self.from.min(last_start(&self.heights));
+        if from != self.from {
+            self.rest = 0.0;
+        }
+        self.from = from;
+        self.card.resize(ui, (col.width, HEAD + VIEWPORT + FOOT))?;
         self.card.visual.SetOffset(ui.v3((col.from, 0.0)))?;
         self.draw(ui)
     }
@@ -474,11 +532,20 @@ impl Activity for Menu {
     }
 
     fn scroll(&mut self, ui: &Ui, by: f32) -> Result<bool> {
-        let end = self.rows.len().saturating_sub(SHOWN);
+        let end = last_start(&self.heights);
         self.rest += by;
-        let rows = (self.rest / ROW).trunc();
-        self.rest -= rows * ROW;
-        let to = (self.from as f32 + rows).clamp(0.0, end as f32) as usize;
+        let mut to = self.from;
+        while to < end && self.rest >= self.heights[to] {
+            self.rest -= self.heights[to];
+            to += 1;
+        }
+        while to > 0 && self.rest <= -self.heights[to - 1] {
+            self.rest += self.heights[to - 1];
+            to -= 1;
+        }
+        if (to == 0 && self.rest < 0.0) || (to == end && self.rest > 0.0) {
+            self.rest = 0.0;
+        }
         if to != self.from {
             self.from = to;
             self.over = None;
@@ -489,4 +556,27 @@ impl Activity for Menu {
     }
 
     fn open(&self) {}
+}
+
+fn last_start(heights: &[f32]) -> usize {
+    let mut remaining = heights.iter().sum::<f32>();
+    let mut from = 0;
+    while from + 1 < heights.len() && remaining > VIEWPORT {
+        remaining -= heights[from];
+        from += 1;
+    }
+    from
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn last_start_fits_variable_height_rows_in_viewport() {
+        assert_eq!(last_start(&[]), 0);
+        assert_eq!(last_start(&[ROW; SHOWN]), 0);
+        assert_eq!(last_start(&[ROW; SHOWN + 1]), 1);
+        assert_eq!(last_start(&[100.0, 100.0, 250.0]), 1);
+    }
 }

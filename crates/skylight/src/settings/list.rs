@@ -57,12 +57,12 @@ impl Settings {
         self.fold.visual.SetOffset(ui.v3((x, y)))?;
         self.fold.resize(ui, (w, h))?;
         self.fold.redraw_from(ui, (x, y), |c| {
-            self.open_list().map_or(Ok(()), |list| draw_list(c, &list, &self.font_samples))
+            self.open_list().map_or(Ok(()), |list| draw_list(c, &list, &self.font_samples, self.font_scale))
         })
     }
 }
 
-fn draw_list(c: &Canvas, list: &OpenList, font_samples: &RefCell<HashMap<Option<String>, Text>>) -> Result<()> {
+fn draw_list(c: &Canvas, list: &OpenList, font_samples: &RefCell<HashMap<Option<String>, Text>>, font_scale: f32) -> Result<()> {
     let area = list.area;
     c.card((area.0 - 2.0, area.1 + 3.0, area.2 + 4.0, area.3 + 3.0), 15.0, &c.color((0.0, 0.0, 0.0), 0.35)?);
     c.card(area, 14.0, &c.color((0.17, 0.17, 0.185), 1.0)?);
@@ -93,7 +93,9 @@ fn draw_list(c: &Canvas, list: &OpenList, font_samples: &RefCell<HashMap<Option<
             let key = family.map(str::to_owned);
             let mut samples = font_samples.borrow_mut();
             if !samples.contains_key(&key) {
-                samples.insert(key.clone(), Text::new(family)?);
+                let mut sample = Text::new(family)?;
+                sample.set_size_scale(font_scale);
+                samples.insert(key.clone(), sample);
             }
             samples.get(&key).expect("font preview is cached").draw(c.dc, text, style(13.0, 560.0, Align::Left), text_area, &ink)?;
         } else {

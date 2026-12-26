@@ -746,6 +746,7 @@ impl App {
                     at: fonts.iter().position(|f| f.1.as_deref() == c.font.as_deref()),
                     what: Which::Font,
                 });
+                items.push(slide(tr("Font size"), "%", (80, 140), c.font_size, Slide::FontSize));
                 // Older versions of Windows cannot look behind just one window.
                 if !behind::hides() {
                     items.push(slide(tr("Glass to black"), "%", (0, 100), c.settings_black, Slide::Black));
@@ -1275,6 +1276,7 @@ impl App {
                     Slide::Work => c.focus = to,
                     Slide::Rest => c.rest = to,
                     Slide::HoverDelay => c.hover_delay = to,
+                    Slide::FontSize => c.font_size = to.clamp(80, 140),
                     Slide::Plugin(_) => {}
                     Slide::Black => {
                         c.settings_black = to;
@@ -1621,7 +1623,7 @@ impl App {
                 settings.frame.set_title(tr("Skylight settings"));
             }
         }
-        if words || now.font != before.font {
+        if words || now.font != before.font || now.font_size != before.font_size {
             self.set_font()?;
             self.repaint()?;
         }
@@ -1928,6 +1930,7 @@ impl App {
     /// The theme's rounded font where the system has it, or else the chosen one.
     fn set_font(&mut self) -> Result<()> {
         self.ui.text = Text::new(font(&self.config))?;
+        self.ui.text.set_size_scale(self.config.font_size as f32 / 100.0);
         Ok(())
     }
 
@@ -2144,7 +2147,7 @@ fn apply_custom_slide(draft: &mut CustomTheme, shades: &mut [(f32, f32, f32); 2]
             };
             draft.line = from_hsv(shade.0, shade.1, shade.2);
         }
-        Slide::Low | Slide::Work | Slide::Rest | Slide::Visits | Slide::HoverDelay | Slide::Black | Slide::Plugin(_) => {}
+        Slide::Low | Slide::Work | Slide::Rest | Slide::Visits | Slide::HoverDelay | Slide::FontSize | Slide::Black | Slide::Plugin(_) => {}
     }
 }
 

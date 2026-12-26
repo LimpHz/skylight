@@ -579,6 +579,7 @@ mod tests {
             "Inter", "Ubuntu", "Noto Sans", "Serif", "Mono",
             "Segoe UI", "Bahnschrift", "Georgia", "Consolas",
             "System-default", "Helvetica", "Avenir", "Menlo",
+            "Font size",
             "Start when you sign in", "Start with Windows", "Start at login",
             "Like the system", "Like Windows", "Like macOS",
             "Animations are switched off in the system settings",

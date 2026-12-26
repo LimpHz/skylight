@@ -229,6 +229,8 @@ pub struct Config {
     pub lang: Lang,
     /// Installed font family to use instead of the bundled one.
     pub font: Option<String>,
+    /// Text size as a percentage of the default.
+    pub font_size: u32,
     /// App id of the player that wins over others.
     pub favourite: Option<String>,
     /// Apps whose notifications may appear.
@@ -286,6 +288,7 @@ impl Default for Config {
             } else {
                 LINUX_SYSTEM_FONT
             }).into()),
+            font_size: 100,
             favourite: None, notify: vec![], looks: vec![], discord_app: String::new(),
             github: false, github_checks: true, github_review_requests: true, github_reviews: true, github_merges: true }
     }
@@ -637,6 +640,7 @@ impl Config {
                 "key_play" => c.keys[2] = value.into(),
                 "language" => c.lang = Lang::from_code(value),
                 "font" => c.font = (!value.is_empty()).then(|| value.into()),
+                "font_size" => c.font_size = number(100).clamp(80, 140),
                 "favourite" => c.favourite = (!value.is_empty()).then(|| value.into()),
                 "device_looks" => c.looks = value.split('|').filter_map(look).collect(),
                 "notify" => {
@@ -853,6 +857,8 @@ impl Config {
              language = {}\n\
              # Name of an installed font, or empty for the built-in one.\n\
              font = {}\n\
+             # Text size as a percentage of the default.\n\
+             font_size = {}\n\
              # App id of your favourite player. Set it with the star in the sound list.\n\
              favourite = {}\n\
              # App names whose notifications may appear, separated by commas.\n\
@@ -886,6 +892,7 @@ impl Config {
             self.keys[0], self.keys[1], self.keys[2],
             self.lang.code(),
             self.font.as_deref().unwrap_or(""),
+            self.font_size,
             self.favourite.as_deref().unwrap_or(""),
             self.notify.join(", "),
             self.looks.iter().map(look_text).collect::<Vec<_>>().join(" | "),
@@ -1331,6 +1338,7 @@ fn valid_value(key: &str, value: &str) -> bool {
         "animations" => matches!(value, "windows" | "on" | "off"),
         "low_battery" | "settings_black" | "pet_minutes" | "focus_minutes" | "break_minutes" | "hover_delay_ms" => value.parse::<u32>().is_ok(),
         "hover_delay" => value.parse::<u32>().is_ok_and(|setting| setting <= HOVER_DELAY_MAX),
+        "font_size" => value.parse::<u32>().is_ok(),
         "memory" => matches!(value, "off" | "open" | "bar"),
         "pet" => matches!(value, "no" | "off") || Animal::named(value).is_some(),
         "language" => crate::i18n::valid_code(value),
@@ -1448,6 +1456,7 @@ mod tests {
             keys: ["Win+F5".into(), String::new(), "Ctrl+Alt+P".into()],
             lang: Lang::Code("zh-CN"),
             font: Some("Some Font".into()),
+            font_size: 125,
             favourite: Some("Player.exe".into()),
             notify: vec!["Mail".into(), "Team Chat".into()],
             looks: vec![("My buds, left = right".into(), (Thing::Buds(Buds::Hook), Tone::Pink)), ("耳机 Q45".into(), (Thing::Headphones, Tone::Silver))],
@@ -1606,6 +1615,17 @@ mod tests {
         assert!(valid_value("hover_delay", "0"));
         assert!(!valid_value("hover_delay", "21"));
         assert!(!valid_value("hover_delay", "quick"));
+    }
+
+    #[test]
+    fn font_size_defaults_parses_and_stays_in_range() {
+        assert_eq!(Config::default().font_size, 100);
+        assert_eq!(Config::parse("font_size = 125").font_size, 125);
+        assert_eq!(Config::parse("font_size = 20").font_size, 80);
+        assert_eq!(Config::parse("font_size = 200").font_size, 140);
+        assert_eq!(Config::parse("font_size = invalid").font_size, 100);
+        assert!(valid_value("font_size", "120"));
+        assert!(!valid_value("font_size", "large"));
     }
 
     #[test]

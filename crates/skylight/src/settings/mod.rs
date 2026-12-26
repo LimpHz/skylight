@@ -441,6 +441,7 @@ pub struct Settings {
     title: &'static str,
     items: Vec<Item>,
     font_samples: RefCell<HashMap<Option<String>, Text>>,
+    font_scale: f32,
     theme: Theme,
     scroll: f32,
     at: Option<(f32, f32)>,
@@ -554,7 +555,7 @@ impl Settings {
         head.visual.SetOffset(ui.v3((SIDE, 0.0)))?;
         let frame = Frame::open(ui, proc, SIZE, glass::ROUND, &root)?;
         Ok(Self {
-            frame, glass, seen: None, page: Page::Look, last: std::array::from_fn(|i| SECTIONS[i].tabs[0].0), title: "", items: vec![], font_samples: RefCell::default(), theme: Theme::default(), scroll: 0.0,
+            frame, glass, seen: None, page: Page::Look, last: std::array::from_fn(|i| SECTIONS[i].tabs[0].0), title: "", items: vec![], font_samples: RefCell::default(), font_scale: 1.0, theme: Theme::default(), scroll: 0.0,
             at: None, held: None, sweep: None, unfolded: None, list_offset: 0, listening: None, trouble: None, sheet, under, text, over, fold, folded: true, live: Live::default(), bead, wash, side, head, thumbs, ask, tall: 0.0, washed: None, asked: false, pet: None, art: None, turned: None,
             pictured: 0,
             samples: Default::default(),
@@ -661,6 +662,14 @@ impl Settings {
     }
 
     pub fn fill(&mut self, ui: &Ui, page: Page, items: Vec<Item>, theme: &Theme) -> Result<()> {
+        let font_scale = items.iter().find_map(|item| match item {
+            Item::Slide { at, what: Slide::FontSize, .. } => Some(*at as f32 / 100.0),
+            _ => None,
+        }).unwrap_or(1.0);
+        if self.font_scale != font_scale {
+            self.font_samples.get_mut().clear();
+            self.font_scale = font_scale;
+        }
         let turned = page != self.page;
         if matches!(self.sweep, Some((Along::Item(_), _))) && (turned || items.len() != self.items.len()) {
             self.sweep = None;

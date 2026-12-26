@@ -591,7 +591,8 @@ impl App {
         crate::theme::set_cute(config.theme.ribbon);
         crate::theme::set_angel(config.theme.angel);
         crate::theme::set_accent(config.theme.line);
-        let ui = Ui::new(compositor, windows.scale, moves(&config), font(&config))?;
+        let mut ui = Ui::new(compositor, windows.scale, moves(&config), font(&config))?;
+        ui.text.set_size_scale(config.font_size as f32 / 100.0);
         let (screen, picture) = (ui.c.CreateSurfaceBrush()?, ui.c.CreateSurfaceBrush()?);
         screen.SetStretch(CompositionStretch::Fill)?;
         picture.SetStretch(CompositionStretch::UniformToFill)?;

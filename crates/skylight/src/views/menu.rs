@@ -40,6 +40,7 @@ pub enum Page {
     Focus,
     Todo,
     Calendar,
+    Clips,
     Plugins,
     /// The settings of one of them.
     Plugin,
@@ -190,6 +191,9 @@ pub enum Pick {
     Focus,
     Todo,
     Calendar,
+    Clips,
+    ClipSave,
+    ClipClear,
     BarClock,
     BarDate,
     BarAi,
@@ -215,6 +219,9 @@ pub enum Pick {
     /// Ask here before each command of the third tool.
     Commands,
     Replies,
+    /// What the AI tools are doing, and in which file.
+    Steps,
+    StepFiles,
     /// AI usage in the bar.
     Usage,
     Numbers,

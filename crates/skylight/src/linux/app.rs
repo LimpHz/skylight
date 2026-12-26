@@ -118,6 +118,11 @@ pub(super) fn pointer() -> Option<(i32, i32)> {
     POINTER.get()
 }
 
+/// Another app may have been told that the button was let go.
+pub(super) fn let_go() {
+    BUTTON.set((false, false));
+}
+
 /// The button is down, or was since the last call. Only over the island.
 pub(super) fn clicked() -> bool {
     let (down, was) = BUTTON.get();
@@ -751,6 +756,7 @@ pub(super) fn listen() -> Result<()> {
         }
     }
     crate::desk::stop();
+    crate::drag::tidy();
     if let Some(count) = with(|a| a.config.keys.len()) {
         crate::keys::stop(count);
     }

@@ -104,7 +104,7 @@ impl Lang {
     /// `System` followed by every embedded language, for the settings dropdown.
     pub fn all() -> Vec<Self> {
         std::iter::once(Self::System)
-            .chain(LANGUAGES.iter().map(|l| Self::Code(l.code)))
+            .chain(LANGUAGES.iter().filter(|l| !l.is_base()).map(|l| Self::Code(l.code)))
             .collect()
     }
 
@@ -1032,8 +1032,9 @@ mod tests {
         assert!(!valid_code("unknown"));
 
         let all = Lang::all();
-        assert_eq!(all.len(), 1 + LANGUAGES.len());
+        assert_eq!(all.len(), LANGUAGES.len());
         assert_eq!(all[0], Lang::System);
+        assert!(!all.contains(&Lang::Code("en")));
     }
 
     #[test]

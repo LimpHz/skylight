@@ -59,8 +59,6 @@ const IDLE: (f32, f32) = (126.0, PILL);
 const GAP: f32 = 8.0;
 /// Canvas below the island, for springs that overshoot.
 const SPARE: f32 = 40.0;
-/// Pause before opening, so passing over does not count.
-const OPEN: Duration = Duration::from_millis(110);
 /// Pause before closing, so slipping off the edge does not count.
 const CLOSE: Duration = Duration::from_millis(300);
 /// Paused music leaves the island after this long.
@@ -2362,7 +2360,7 @@ impl App {
             self.stop(Timer::Open);
             self.follow_pet()?;
         } else if was && !self.petted && self.hover && !matches!(self.state.view(), View::Expanded(_)) {
-            self.start(Timer::Open, OPEN);
+            self.start(Timer::Open, self.open_delay());
         }
         if !self.hover {
             self.hover = true;
@@ -2374,7 +2372,7 @@ impl App {
             self.stop(Timer::Close);
             // Over an app it may only be in passing.
             if !self.petted {
-                self.start(Timer::Open, if self.state.peeking() { LINGER } else { OPEN });
+                self.start(Timer::Open, if self.state.peeking() { LINGER } else { self.open_delay() });
             }
             self.refresh()?;
         }
@@ -2394,6 +2392,10 @@ impl App {
 
     fn stretchy(&self) -> bool {
         self.ui.motion && self.config.stretchy
+    }
+
+    fn open_delay(&self) -> Duration {
+        Duration::from_millis(u64::from(self.config.hover_delay * crate::config::HOVER_DELAY_STEP_MS))
     }
 
     /// The quick settings are a menu and not one of the cards, so they stay

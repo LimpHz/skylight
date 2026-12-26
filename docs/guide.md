@@ -22,7 +22,7 @@
 
 | Do this | To |
 |---|---|
-| Hover | Open it. Move away to close |
+| Hover | Open it after the delay set under Island > Movement. Move away to close |
 | Two fingers up, or wheel up, while over it | Close it. Again hides it |
 | Touch the top edge of the screen where it was | Bring it back |
 | Scroll sideways, or drag it, while it is open | Switch activity, back and forth |
@@ -62,9 +62,10 @@ Open the island and click the gear beside it. Everything you change shows on the
 - **Outline:** its strength, width and colour. The light from above takes the same colour.
 - **Picture:** zoom in, and choose which part of it shows.
 - **Style:** a floating island, or a notch joined to the edge of the screen.
-- **Movement:** it stretches when you pull it and springs back. One swipe moves one card, or
-  several if you choose so. If animations are switched
-  off in Windows, turn them on here for the island only.
+- **Movement:** set how long to hover before it opens, whether it stretches when pulled, and
+  whether one swipe moves one card or several. The hover delay setting runs from 0 to 20, with
+  each step adding 40 ms. It springs back after a pull. If animations are switched off in
+  Windows, turn them on here for the island only.
 
 Glass blurs what is behind the island. On Windows, and on macOS 26 or later, it also bends it along
 the edge, like thick glass, unless the corners are cut. The island never sees itself, so it can be in

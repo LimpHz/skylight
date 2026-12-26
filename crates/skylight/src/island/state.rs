@@ -242,13 +242,21 @@ impl State {
         copy.view() != self.view()
     }
 
-    /// Moves to the next live activity, keeping the current form.
-    pub fn swipe(&mut self, forward: bool) {
-        if self.wide && self.expanded.is_none() {
-            // The bar already shows everything.
-            return;
+    /// The cards reached by swiping left and right from the expanded card.
+    pub fn swipe_targets(&self) -> (Option<Kind>, Option<Kind>) {
+        let Some((all, at)) = self.swipe_order() else { return (None, None) };
+        if all.len() < 2 {
+            return (None, None);
         }
-        let Some(now) = self.expanded.or(self.main()) else { return };
+        let n = all.len();
+        (Some(all[(at + n - 1) % n]), Some(all[(at + 1) % n]))
+    }
+
+    fn swipe_order(&self) -> Option<(Vec<Kind>, usize)> {
+        if self.view() == View::Expanded(Kind::Menu) {
+            return None;
+        }
+        let now = self.expanded.or(self.main())?;
         // An open island can also reach activities that are only ready.
         let mut all: Vec<Kind> = self.shown(&self.live).collect();
         if self.expanded.is_some() {
@@ -265,7 +273,17 @@ impl State {
             };
             all.retain(|k| Some(*k) != twin);
         }
-        let Some(at) = all.iter().position(|k| *k == now) else { return };
+        let at = all.iter().position(|k| *k == now)?;
+        Some((all, at))
+    }
+
+    /// Moves to the next live activity, keeping the current form.
+    pub fn swipe(&mut self, forward: bool) {
+        if self.wide && self.expanded.is_none() {
+            // The bar already shows everything.
+            return;
+        }
+        let Some((all, at)) = self.swipe_order() else { return };
         let n = all.len();
         let next = all[(at + if forward { 1 } else { n - 1 }) % n];
         if self.live.contains(&next) {
@@ -407,6 +425,31 @@ mod tests {
         s.set_ready(Todo, false);
         s.set_live(Todo, false);
         assert_eq!(s.view(), View::Compact { main: Music, bubble: None });
+    }
+
+    #[test]
+    fn swipe_targets_match_the_card_swipe_order() {
+        let mut s = with(&[Music, Ai, Focus, Todo]);
+        s.expand(Some(Focus));
+        assert_eq!(s.swipe_targets(), (Some(Ai), Some(Todo)));
+        s.swipe(false);
+        assert_eq!(s.view(), View::Expanded(Ai));
+
+        s.open(Focus);
+        s.paired = true;
+        assert_eq!(s.swipe_targets(), (Some(Music), Some(Todo)));
+        s.open(Music);
+        assert_eq!(s.swipe_targets(), (Some(Todo), Some(Focus)));
+    }
+
+    #[test]
+    fn swipe_targets_include_ready_cards_and_hide_when_there_is_no_neighbor() {
+        let mut s = with(&[Music]);
+        s.set_ready(Todo, true);
+        s.expand(Some(Music));
+        assert_eq!(s.swipe_targets(), (Some(Todo), Some(Todo)));
+        s.set_ready(Todo, false);
+        assert_eq!(s.swipe_targets(), (None, None));
     }
 
     #[test]

@@ -817,7 +817,15 @@ mod tests {
         for own in ["km", "km-KH", "km_KH.UTF-8", "KM"] {
             assert_eq!(LANGUAGES[pick_locale(own)].code, "km", "{own}");
         }
-        for other in ["en-US", "zh-TW", "zh-HK", "zh-Hant", "zh-Hant-CN", "ja-JP", ""] {
+        for us in ["en-US", "en_US.UTF-8", "en-US@calendar=gregorian"] {
+            assert_eq!(LANGUAGES[pick_locale(us)].code, "en-US", "{us}");
+        }
+        for uk in ["en-GB", "en_GB.UTF-8", "en-GB@calendar=gregorian"] {
+            assert_eq!(LANGUAGES[pick_locale(uk)].code, "en-GB", "{uk}");
+        }
+        for other in [
+            "en-AU", "en-CA", "zh-TW", "zh-HK", "zh-Hant", "zh-Hant-CN", "ja-JP", "",
+        ] {
             assert_eq!(LANGUAGES[pick_locale(other)].code, "en", "{other}");
         }
     }
@@ -912,6 +920,15 @@ mod tests {
         assert_eq!(km.lookup("Outside the sandbox:\n"), Some("នៅក្រៅ sandbox៖\n"));
         assert_eq!(km.time_locale, "en-us");
         assert_eq!(km.text_locale, "km-kh");
+        let en_us = lang("en-US");
+        let en_gb = lang("en-GB");
+        assert_eq!(en_us.lookup("Colour"), Some("Color"));
+        assert_eq!(en_us.lookup("Colours"), Some("Colors"));
+        assert_eq!(en_gb.lookup("Colour"), None);
+        assert_eq!(en_us.text_locale, "en-us");
+        assert_eq!(en_us.date_order, "month-day");
+        assert_eq!(en_gb.text_locale, "en-gb");
+        assert_eq!(en_gb.date_order, "day-month");
         assert!(tr_lang.meridiem_first && tr_lang.meridiem_space);
         assert!(zh.meridiem_first && !zh.meridiem_space);
         assert!(known("Language"));
@@ -934,6 +951,8 @@ mod tests {
         assert_eq!(Lang::System.code(), "system");
         assert_eq!(Lang::from_code("en").code(), "english");
         assert_eq!(Lang::from_code("english"), Lang::Code("en"));
+        assert_eq!(Lang::from_code("en-US"), Lang::Code("en-US"));
+        assert_eq!(Lang::from_code("en-GB"), Lang::Code("en-GB"));
         assert_eq!(Lang::from_code("zh-CN").code(), "chinese");
         assert_eq!(Lang::from_code("chinese"), Lang::Code("zh-CN"));
         assert_eq!(Lang::from_code("tr").code(), "turkish");
@@ -946,8 +965,13 @@ mod tests {
         assert_eq!(Lang::Code("tr").label(), "Turkish (Türkçe)");
         assert_eq!(Lang::Code("zh-CN").label(), "Chinese (简体中文)");
         assert_eq!(Lang::Code("en").label(), "English");
+        assert_eq!(Lang::Code("en-US").label(), "English (United States)");
+        assert_eq!(Lang::Code("en-GB").label(), "English (United Kingdom)");
 
-        for code in ["system", "en", "english", "zh-CN", "chinese", "tr", "turkish", "km", "khmer"] {
+        for code in [
+            "system", "en", "english", "en-US", "en-GB", "zh-CN", "chinese", "tr", "turkish",
+            "km", "khmer",
+        ] {
             assert!(valid_code(code), "{code}");
         }
         assert!(!valid_code("chi"));

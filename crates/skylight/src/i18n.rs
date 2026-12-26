@@ -128,10 +128,10 @@ impl Lang {
     }
 
     /// Display name for the settings dropdown (uses `menu_name` when defined).
-    pub fn label(self) -> &'static str {
+    pub fn label(self) -> Cow<'static, str> {
         match self {
-            Self::System => tr("System"),
-            Self::Code(code) => LANGUAGES.iter().find(|l| l.code == code).map_or(code, |l| l.menu_name),
+            Self::System => system_label(tr("System")),
+            Self::Code(code) => Cow::Borrowed(LANGUAGES.iter().find(|l| l.code == code).map_or(code, |l| l.menu_name)),
         }
     }
 
@@ -140,6 +140,14 @@ impl Lang {
             Self::System => system_locale().map_or(0, |l| pick_locale(&l)),
             Self::Code(code) => LANGUAGES.iter().position(|l| l.code == code).unwrap_or(0),
         }
+    }
+}
+
+fn system_label(localized: &'static str) -> Cow<'static, str> {
+    if localized == "System" {
+        Cow::Borrowed("System")
+    } else {
+        Cow::Owned(format!("System ({localized})"))
     }
 }
 
@@ -1036,6 +1044,8 @@ mod tests {
         assert_eq!(Lang::Code("en").label(), "English");
         assert_eq!(Lang::Code("en-US").label(), "English (United States)");
         assert_eq!(Lang::Code("en-GB").label(), "English (United Kingdom)");
+        assert_eq!(system_label("System"), "System");
+        assert_eq!(system_label("跟随系统"), "System (跟随系统)");
 
         for code in [
             "system", "en", "english", "en-US", "en-GB", "zh-CN", "chinese", "tr", "turkish",

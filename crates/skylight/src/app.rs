@@ -136,6 +136,7 @@ const WING_ALONE: f32 = 44.0;
 const WING: f32 = 72.0;
 /// Air above and below the line between its two sides.
 const SEAM_GAP: f32 = 14.0;
+const SWIPE_HINT_TOP: f32 = 20.0;
 const SWIPE_HINT_HEIGHT: f32 = 14.0;
 const SWIPE_HINT_GAP: f32 = 4.0;
 /// Corners of a bar beside a camera, like the camera's own.
@@ -309,6 +310,8 @@ pub struct App {
     ruled: f32,
     swipe_hint: Layer,
     swipe_hint_added: bool,
+    swipe_hint_width: f32,
+    swipe_hint_press: Option<bool>,
     geared: bool,
     /// The pointer is on it.
     lit: bool,
@@ -425,6 +428,8 @@ fn with<R>(f: impl FnOnce(&mut App) -> R) -> Option<R> {
 pub fn run() -> Result<()> {
     APP.set(Some(App::new()?));
     with(|a| {
+        a.views.music = Some(Music::new(&a.ui, &a.main, &a.bubble, media::Track::empty(), a.player.clone())?);
+        a.state.set_ready(Kind::Music, true);
         match Config::watch() {
             Ok(watch) => {
                 a.config_watch = Some(watch);
@@ -610,6 +615,13 @@ fn swipe_name(kind: Kind) -> &'static str {
     }
 }
 
+fn swipe_hint_direction(x: f32, y: f32, width: f32) -> Option<bool> {
+    if width <= 0.0 || !(0.0..=width).contains(&x) || !(0.0..=SWIPE_HINT_HEIGHT).contains(&y) {
+        return None;
+    }
+    Some(x >= width / 2.0)
+}
+
 impl App {
     fn new() -> Result<Self> {
         let mut config = Config::load();
@@ -723,6 +735,8 @@ impl App {
             ruled: 0.0,
             swipe_hint,
             swipe_hint_added: false,
+            swipe_hint_width: 0.0,
+            swipe_hint_press: None,
             geared: false,
             lit: false,
             config_watch: None,
@@ -1019,7 +1033,7 @@ impl App {
 
     fn swipe_hint_padding(&self) -> f32 {
         if self.state.wanted() && self.state.swipe_targets().0.is_some() {
-            SWIPE_HINT_HEIGHT + SWIPE_HINT_GAP
+            SWIPE_HINT_TOP + SWIPE_HINT_HEIGHT + SWIPE_HINT_GAP
         } else {
             0.0
         }
@@ -2397,11 +2411,21 @@ impl App {
             }
         }
         let track = track.filter(|t| !t.title.is_empty());
-        // Paused players stay reachable by hovering.
-        self.state.set_ready(Kind::Music, track.is_some());
+        self.state.set_ready(Kind::Music, true);
+        self.state.set_live(Kind::Music, track.is_some());
         self.mind.play(track.as_ref().is_some_and(|t| t.playing), Instant::now());
         let Some(track) = track else {
-            self.state.set_live(Kind::Music, false);
+            self.stop(Timer::Rest);
+            if self.views.music.is_none() {
+                self.views.music = Some(Music::new(&self.ui, &self.main, &self.bubble, media::Track::empty(), self.player.clone())?);
+                self.shown = None;
+            }
+            if let Some(m) = &mut self.views.music {
+                if !m.track().title.is_empty() {
+                    m.update(&self.ui, media::Track::empty())?;
+                }
+                m.set_players(&self.ui, players)?;
+            }
             return self.refresh();
         };
         let (playing, key, public) = (track.playing, lyrics_key(&track), track.public);
@@ -2427,7 +2451,6 @@ impl App {
         if playing {
             self.stop(Timer::Rest);
             self.rest(false);
-            self.state.set_live(Kind::Music, true);
         } else {
             self.start(Timer::Rest, REST);
         }
@@ -2511,9 +2534,17 @@ impl App {
         Ok(used)
     }
 
+    fn swipe_hint_under(&self, x: f32, y: f32) -> Option<bool> {
+        if !self.state.wanted() {
+            return None;
+        }
+        swipe_hint_direction(x, y - self.below() - SWIPE_HINT_TOP, self.swipe_hint_width)
+    }
+
     fn down(&mut self, x: f32, y: f32) -> Result<()> {
         // Nothing can be dragged still when the button goes down.
         self.dragging = false;
+        self.swipe_hint_press = None;
         self.pressed = true;
         self.pull = Pull::default();
         if !matches!(self.state.view(), View::Expanded(_)) {
@@ -2530,6 +2561,12 @@ impl App {
         }
         if !self.on_island(x, y) {
             self.spent = true;
+            return Ok(());
+        }
+        if let Some(forward) = self.swipe_hint_under(x, y) {
+            self.swipe_hint_press = Some(forward);
+            self.spent = true;
+            self.press = None;
             return Ok(());
         }
         // With two sides, the one pressed is in use from now on.
@@ -2557,6 +2594,9 @@ impl App {
 
     fn moved(&mut self, x: f32, y: f32) -> Result<()> {
         if self.dragging {
+            return Ok(());
+        }
+        if self.swipe_hint_press.is_some() {
             return Ok(());
         }
         if let (Some(from), Some(at)) = (self.press, os::pointer()) {
@@ -2633,13 +2673,14 @@ impl App {
                 self.main.content.Children()?.Remove(&self.swipe_hint.visual)?;
                 self.swipe_hint_added = false;
             }
+            self.swipe_hint_width = 0.0;
             return Ok(());
         };
         let left = format!("< {}", crate::i18n::tr(swipe_name(left)));
         let right = format!("{} >", crate::i18n::tr(swipe_name(right)));
         let pad = self.swipe_hint_padding();
         self.swipe_hint.resize(&self.ui, (wide, SWIPE_HINT_HEIGHT))?;
-        self.swipe_hint.visual.SetOffset(self.ui.v3((start, -pad)))?;
+        self.swipe_hint.visual.SetOffset(self.ui.v3((start, SWIPE_HINT_TOP - pad)))?;
         self.swipe_hint.redraw(&self.ui, |c| {
             c.text.draw(c.dc, &left, style(11.0, 550.0, Align::Left), (8.0, 0.0, wide / 2.0 - 12.0, SWIPE_HINT_HEIGHT), &c.white(0.55)?)?;
             c.text.draw(c.dc, &right, style(11.0, 550.0, Align::Right), (wide / 2.0, 0.0, wide / 2.0 - 8.0, SWIPE_HINT_HEIGHT), &c.white(0.55)?)
@@ -2649,6 +2690,7 @@ impl App {
         }
         self.main.content.Children()?.InsertAtTop(&self.swipe_hint.visual)?;
         self.swipe_hint_added = true;
+        self.swipe_hint_width = wide;
         self.swipe_hint.show(&self.ui, true)
     }
 
@@ -2772,12 +2814,26 @@ impl App {
             return Ok(());
         }
         let asked = self.views.ai.as_ref().is_some_and(Ai::has_asks);
-        self.offer(Pointer::Up, x, y)?;
+        let hint_press = self.swipe_hint_press.take();
+        if hint_press.is_none() {
+            self.offer(Pointer::Up, x, y)?;
+        }
         // Of whichever view, as another one may be on show by now.
         for kind in [Kind::Music, Kind::Ai, Kind::Focus, Kind::Todo, Kind::Calendar, Kind::Clips, Kind::Call, Kind::Plugin] {
             if let Some(bead) = self.views.get(kind).and_then(|a| a.bead()) {
                 bead.let_go(&self.ui)?;
             }
+        }
+        if let Some(forward) = hint_press {
+            self.pressed = false;
+            self.spent = true;
+            self.press = None;
+            if self.swipe_hint_under(x, y) == Some(forward) {
+                self.state.swipe(forward);
+                self.refresh()?;
+                self.main.enter(&self.ui, if forward { 1.0 } else { -1.0 })?;
+            }
+            return self.relax(0.0);
         }
         let tapped = self.pressed && !self.spent;
         self.pressed = false;
@@ -2879,7 +2935,6 @@ impl App {
             if self.state.view() == View::Expanded(Kind::Music) {
                 self.start(Timer::Rest, REST);
             } else {
-                self.state.set_live(Kind::Music, false);
                 self.rest(true);
                 self.refresh()?;
             }
@@ -3244,6 +3299,14 @@ mod tests {
     }
 
     use super::*;
+
+    #[test]
+    fn swipe_hint_halves_choose_their_direction_and_ignore_outside_points() {
+        assert_eq!(swipe_hint_direction(40.0, 7.0, 460.0), Some(false));
+        assert_eq!(swipe_hint_direction(420.0, 7.0, 460.0), Some(true));
+        assert_eq!(swipe_hint_direction(40.0, SWIPE_HINT_HEIGHT + 1.0, 460.0), None);
+        assert_eq!(swipe_hint_direction(-1.0, 7.0, 460.0), None);
+    }
 
     #[test]
     fn the_lyrics_beside_the_player_fit_the_canvas() {

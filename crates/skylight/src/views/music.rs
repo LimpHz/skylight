@@ -645,7 +645,8 @@ impl Music {
         let w = header_size(self.col.width).0 - button;
         self.header.redraw(ui, |c| {
             let t = &self.track;
-            c.text.draw(c.dc, &t.title, style(17.0, 620.0, Align::Left), (0.0, 0.0, w, 25.0), &c.white(1.0)?)?;
+            let title = if t.title.is_empty() { tr("Music") } else { t.title.as_str() };
+            c.text.draw(c.dc, title, style(17.0, 620.0, Align::Left), (0.0, 0.0, w, 25.0), &c.white(1.0)?)?;
             c.text.draw(c.dc, &t.artist, style(15.0, 450.0, Align::Left), (0.0, 25.0, w, 22.0), &c.white(0.6)?)
         })
     }

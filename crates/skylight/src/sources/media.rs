@@ -39,6 +39,21 @@ pub struct Track {
 }
 
 impl Track {
+    pub fn empty() -> Self {
+        Self {
+            title: String::new(),
+            artist: String::new(),
+            app: String::new(),
+            playing: false,
+            seekable: false,
+            length: 0.0,
+            position: 0.0,
+            at: Instant::now(),
+            public: false,
+            art: None,
+        }
+    }
+
     pub fn position(&self) -> f64 {
         let run = if self.playing { self.at.elapsed().as_secs_f64() } else { 0.0 };
         let now = self.position + run;

@@ -148,6 +148,8 @@ pub struct Config {
     pub stretchy: bool,
     /// One swipe moves one card, however strong it is.
     pub single: bool,
+    /// Show the names of the cards before and after the current card.
+    pub swipe_hints: bool,
     /// Say when the charger, the power mode or the battery changes.
     pub power: bool,
     /// Say when a Bluetooth device comes or goes.
@@ -286,7 +288,7 @@ impl Default for Config {
         Self { theme: Theme::default(), active_custom: None, notch: false, notch_split: false, split_long: false, settings_black: 100, fullscreen: false,
             // A Mac keeps the island below the camera or the menu bar, where an
             // app window is nearly always under it.
-            hide: if cfg!(target_os = "macos") { Hide::Off } else { Hide::Apps }, edge: true, alerts: true, motion: Motion::Windows, hover_delay: 3, stretchy: true, single: true, power: true, devices: true, low: 20, memory: Memory::Open, pet: None, pet_names: vec![], visits: true, visit_minutes: 45, visit_done: false, visit_notice: false,
+            hide: if cfg!(target_os = "macos") { Hide::Off } else { Hide::Apps }, edge: true, alerts: true, motion: Motion::Windows, hover_delay: 3, stretchy: true, single: true, swipe_hints: true, power: true, devices: true, low: 20, memory: Memory::Open, pet: None, pet_names: vec![], visits: true, visit_minutes: 45, visit_done: false, visit_notice: false,
             hide_when_idle: false, wide: true, lyrics: true, lyrics_beside: false, replies: true, steps: true, step_files: true, private: false, updates: true, calls: true, numbers: true, offered: false, hooked: true, logged: true, agent: true, commands: false, usage: true, startup: true, focus: 25, rest: 5, quiet_break: false, focus_card: true, todo_card: false, calendar_card: true, clip_card: false, clip_save: false, plugin_news: true, plugin_auto: false, bar_icon: String::new(), bar_ai: true, bar_date: false, bar_clock: false, bar_battery: false, bar_tasks: false, shortcuts: true,
             keys: ["Ctrl+Alt+I", "Ctrl+Alt+M", "Ctrl+Alt+P", "Ctrl+Alt+H"].map(Into::into), lang: Lang::default(),
             font: Some((if cfg!(target_os = "macos") {
@@ -568,6 +570,7 @@ impl Config {
                 "show_in_fullscreen" => c.fullscreen = on,
                 "stretchy" => c.stretchy = on,
                 "swipe_moves_one" => c.single = on,
+                "swipe_hints" => c.swipe_hints = on,
                 "auto_hide" => {
                     c.hide = match value {
                         "off" => Hide::Off,
@@ -762,6 +765,8 @@ impl Config {
              stretchy = {}\n\
              # One swipe moves one card, or several if it is long or strong.\n\
              swipe_moves_one = {}\n\
+             # Show which cards are before and after the current card when open.\n\
+             swipe_hints = {}\n\
              # Say when charging, power mode or battery change, and at which percent it is low.\n\
              power_alerts = {}\n\
              low_battery = {}\n\
@@ -801,7 +806,7 @@ impl Config {
                 Motion::On => "on",
                 Motion::Off => "off",
             },
-            self.hover_delay, yes(self.stretchy), yes(self.single), yes(self.power), self.low, yes(self.devices),
+            self.hover_delay, yes(self.stretchy), yes(self.single), yes(self.swipe_hints), yes(self.power), self.low, yes(self.devices),
             match self.memory {
                 Memory::Off => "off",
                 Memory::Open => "open",
@@ -1342,7 +1347,7 @@ fn look_text((name, (thing, tone)): &(String, (Thing, Tone))) -> String {
 
 fn valid_value(key: &str, value: &str) -> bool {
     const BOOLS: &[&str] = &[
-        "theme_snow", "theme_tree", "notch", "notch_split", "split_long", "show_in_fullscreen", "stretchy", "swipe_moves_one",
+        "theme_snow", "theme_tree", "notch", "notch_split", "split_long", "show_in_fullscreen", "stretchy", "swipe_moves_one", "swipe_hints",
         "top_edge", "alerts_while_hidden", "power_alerts", "bluetooth_alerts", "hide_when_idle", "wide", "lyrics", "lyrics_beside",
         "replies", "ai_steps", "ai_step_files", "private", "connect_ai_tool", "logged_ai_tool", "third_ai_tool", "third_ai_tool_commands", "usage",
         "start_with_windows", "usage_percent", "calls", "voice_chat_offered", "pause_music_on_break", "focus_on_island",
@@ -1485,6 +1490,7 @@ mod tests {
             lang: Lang::Code("zh-CN"),
             font: Some("Some Font".into()),
             font_size: 125,
+            swipe_hints: false,
             favourite: Some("Player.exe".into()),
             notify: vec!["Mail".into(), "Team Chat".into()],
             looks: vec![("My buds, left = right".into(), (Thing::Buds(Buds::Hook), Tone::Pink)), ("耳机 Q45".into(), (Thing::Headphones, Tone::Silver))],
@@ -1654,6 +1660,16 @@ mod tests {
         assert_eq!(Config::parse("font_size = invalid").font_size, 100);
         assert!(valid_value("font_size", "120"));
         assert!(!valid_value("font_size", "large"));
+    }
+
+    #[test]
+    fn swipe_hints_default_on_and_persist() {
+        assert!(Config::default().swipe_hints);
+        assert!(!Config::parse("swipe_hints = no").swipe_hints);
+        assert!(Config::parse("swipe_hints = invalid").swipe_hints);
+        assert!(valid_value("swipe_hints", "yes"));
+        assert!(!valid_value("swipe_hints", "sometimes"));
+        assert!(!Config::parse(&Config { swipe_hints: false, ..Config::default() }.text()).swipe_hints);
     }
 
     #[test]

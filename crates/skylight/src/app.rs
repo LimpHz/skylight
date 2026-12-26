@@ -1033,7 +1033,7 @@ impl App {
     }
 
     fn swipe_hint_padding(&self) -> f32 {
-        if self.state.wanted() && self.state.swipe_targets().0.is_some() {
+        if self.config.swipe_hints && self.state.wanted() && self.state.swipe_targets().0.is_some() {
             self.swipe_hint_top() + SWIPE_HINT_HEIGHT + SWIPE_HINT_GAP
         } else {
             0.0
@@ -2562,7 +2562,7 @@ impl App {
     }
 
     fn swipe_hint_under(&self, x: f32, y: f32) -> Option<bool> {
-        if !self.state.wanted() {
+        if !self.config.swipe_hints || !self.state.wanted() {
             return None;
         }
         swipe_hint_direction(x, y - self.below() - self.swipe_hint_top(), self.swipe_hint_width)
@@ -2690,7 +2690,7 @@ impl App {
     }
 
     fn draw_swipe_hint(&mut self, open: bool, start: f32, wide: f32) -> Result<()> {
-        let (left, right) = if open && self.state.wanted() {
+        let (left, right) = if open && self.config.swipe_hints && self.state.wanted() {
             self.state.swipe_targets()
         } else {
             (None, None)

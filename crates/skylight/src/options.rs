@@ -535,6 +535,7 @@ impl App {
                 if !(camera && c.notch_split) {
                     items.push(on(tr("Wide bar"), c.wide, Pick::Wide, tr("Music and AI usage side by side")));
                 }
+                items.push(on(tr("Show swipe hints"), c.swipe_hints, Pick::SwipeHints, tr("Names the cards before and after the current card")));
             }
             Page::Showing => {
                 #[cfg(target_os = "linux")]
@@ -1456,6 +1457,7 @@ impl App {
                 self.state.quiet = c.hide_when_idle && self.settings.is_none();
             }
             Pick::Private => c.private ^= true,
+            Pick::SwipeHints => c.swipe_hints ^= true,
             Pick::Replies => {
                 c.replies ^= true;
                 if let Some(view) = self.views.ai.as_mut().filter(|_| !c.replies) {

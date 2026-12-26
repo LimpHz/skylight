@@ -223,7 +223,7 @@ pub struct Config {
     /// play or pause.
     pub shortcuts: bool,
     pub keys: [String; 3],
-    /// Interface language: English until another is picked; `system` follows the desktop.
+    /// Interface language: follows the operating system by default.
     pub lang: Lang,
     /// Installed font family to use instead of the bundled one.
     pub font: Option<String>,

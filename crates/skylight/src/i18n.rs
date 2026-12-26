@@ -96,7 +96,7 @@ pub enum Lang {
 
 impl Default for Lang {
     fn default() -> Self {
-        Self::Code("en")
+        Self::System
     }
 }
 
@@ -330,6 +330,23 @@ fn locale_matches(locale: &str, pattern: &str) -> bool {
     rest.is_empty() || matches!(rest.as_bytes()[0], b'-' | b'.' | b'@')
 }
 
+fn has_locale(locale: &str) -> bool {
+    LANGUAGES.iter().any(|lang| lang.locales.iter().any(|pattern| locale_matches(locale, pattern)))
+}
+
+fn preferred_locale<'a>(locales: impl IntoIterator<Item = &'a str>) -> Option<String> {
+    let mut first = None;
+    for locale in locales.into_iter().filter(|locale| !locale.is_empty()) {
+        if first.is_none() {
+            first = Some(locale.to_owned());
+        }
+        if has_locale(locale) {
+            return Some(locale.to_owned());
+        }
+    }
+    first
+}
+
 /// Chooses the language with the longest matching locale prefix, falling back to English (`0`).
 fn pick_locale(locale: &str) -> usize {
     pick_locale_in(LANGUAGES, locale)
@@ -350,8 +367,8 @@ fn pick_locale_in(langs: &[Language], locale: &str) -> usize {
     best.map_or(0, |(i, _)| i)
 }
 
-/// The first of the display languages. The user's locale follows the region
-/// the formats are set to, which may be another.
+/// The first supported display language, or the first preferred language if
+/// none are supported. The user's locale follows the region the formats use.
 #[cfg(windows)]
 fn system_locale() -> Option<String> {
     use windows::core::PWSTR;
@@ -363,12 +380,17 @@ fn system_locale() -> Option<String> {
     let room = Some(PWSTR(list.as_mut_ptr()));
     unsafe { GetUserPreferredUILanguages(MUI_LANGUAGE_NAME, &mut count, room, &mut size) }.ok()?;
     // Names one after another, each ended by a zero.
-    let first = list.split(|&c| c == 0).next()?;
-    (!first.is_empty()).then(|| String::from_utf16_lossy(first))
+    let languages: Vec<String> = list
+        .split(|&c| c == 0)
+        .take(count as usize)
+        .filter(|language| !language.is_empty())
+        .map(String::from_utf16_lossy)
+        .collect();
+    preferred_locale(languages.iter().map(String::as_str))
 }
 
-/// The first of the preferred languages. The current locale follows the region,
-/// so a Mac in Chinese set to another country would not count.
+/// The first supported preferred language. The current locale follows the
+/// region, so a Mac in Chinese set to another country would not count.
 #[cfg(target_os = "macos")]
 fn system_locale() -> Option<String> {
     use objc2::rc::Retained;
@@ -377,21 +399,42 @@ fn system_locale() -> Option<String> {
     use objc2_foundation::NSString;
     unsafe {
         let all: Retained<AnyObject> = msg_send![class!(NSLocale), preferredLanguages];
-        let first: Option<Retained<NSString>> = msg_send![&*all, firstObject];
-        first.map(|l| l.to_string())
+        let count: usize = msg_send![&*all, count];
+        let mut languages = Vec::with_capacity(count);
+        for index in 0..count {
+            let language: Retained<NSString> = msg_send![&*all, objectAtIndex: index];
+            languages.push(language.to_string());
+        }
+        preferred_locale(languages.iter().map(String::as_str))
     }
 }
 
 #[cfg(target_os = "linux")]
 fn system_locale() -> Option<String> {
-    for name in ["LC_ALL", "LC_MESSAGES", "LANG"] {
-        if let Ok(v) = std::env::var(name) {
-            if !v.is_empty() && v != "C" && v != "POSIX" && !v.starts_with("C.") {
-                return Some(v);
-            }
-        }
+    if let Some(locale) = std::env::var("LC_ALL")
+        .ok()
+        .filter(|locale| !locale.is_empty())
+    {
+        return preferred_locale([locale.as_str()]);
     }
-    None
+
+    let language_preferences = std::env::var("LANGUAGE")
+        .ok()
+        .map(|languages| languages.split(':').map(str::to_owned).collect::<Vec<_>>())
+        .unwrap_or_default();
+    let locale_preferences: Vec<String> = ["LC_MESSAGES", "LANG"]
+        .into_iter()
+        .filter_map(|name| std::env::var(name).ok())
+        .filter(|locale| {
+            !locale.is_empty() && locale != "C" && locale != "POSIX" && !locale.starts_with("C.")
+        })
+        .collect();
+    preferred_locale(
+        language_preferences
+            .iter()
+            .chain(&locale_preferences)
+            .map(String::as_str),
+    )
 }
 
 /// True when `s` is a known translated label (used by `settings/find.rs` tests).
@@ -811,6 +854,7 @@ mod tests {
         for zh in ["zh-CN", "zh-Hans", "zh_Hans", "zh_Hans_CN", "zh-Hans-CN", "zh-Hans-KH", "zh_CN.UTF-8", "zh_SG", "zh-CN@foo"] {
             assert_eq!(LANGUAGES[pick_locale(zh)].code, "zh-CN", "{zh}");
         }
+
         for own in ["tr", "tr-TR", "tr-CY", "tr_TR.UTF-8", "tr_TR@euro", "TR"] {
             assert_eq!(LANGUAGES[pick_locale(own)].code, "tr", "{own}");
         }
@@ -828,6 +872,16 @@ mod tests {
         ] {
             assert_eq!(LANGUAGES[pick_locale(other)].code, "en", "{other}");
         }
+    }
+
+    #[test]
+    fn preferred_locale_uses_first_supported_language() {
+        assert_eq!(
+            preferred_locale(["zz-ZZ", "tr-TR", "en-US"].iter().copied()).as_deref(),
+            Some("tr-TR")
+        );
+        assert_eq!(preferred_locale(["zz-ZZ", "xx-XX"].iter().copied()).as_deref(), Some("zz-ZZ"));
+        assert_eq!(preferred_locale(["", "en-GB"].iter().copied()).as_deref(), Some("en-GB"));
     }
 
     #[test]
@@ -946,7 +1000,7 @@ mod tests {
 
     #[test]
     fn language_names_round_trip_and_support_aliases() {
-        assert_eq!(Lang::default(), Lang::Code("en"));
+        assert_eq!(Lang::default(), Lang::System);
         assert_eq!(Lang::from_code("system"), Lang::System);
         assert_eq!(Lang::System.code(), "system");
         assert_eq!(Lang::from_code("en").code(), "english");
@@ -959,7 +1013,7 @@ mod tests {
         assert_eq!(Lang::from_code("turkish"), Lang::Code("tr"));
         assert_eq!(Lang::from_code("km").code(), "khmer");
         assert_eq!(Lang::from_code("khmer"), Lang::Code("km"));
-        assert_eq!(Lang::from_code("other"), Lang::Code("en"));
+        assert_eq!(Lang::from_code("other"), Lang::default());
 
         assert_eq!(Lang::Code("km").label(), "Khmer (ខ្មែរ)");
         assert_eq!(Lang::Code("tr").label(), "Turkish (Türkçe)");

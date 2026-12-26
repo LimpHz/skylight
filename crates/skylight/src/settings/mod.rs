@@ -24,6 +24,7 @@ use crate::views::pet::dot;
 use crate::views::parts::{self, icon, tinted};
 use crate::views::touch::{run1, run3, Bead, Thumb};
 use std::borrow::Cow;
+use std::cell::RefCell;
 use std::collections::HashMap;
 use std::ops::Range;
 use std::time::{Duration, Instant};
@@ -439,8 +440,7 @@ pub struct Settings {
     last: [Page; SECTIONS.len()],
     title: &'static str,
     items: Vec<Item>,
-    font_samples: Vec<Text>,
-    font_families: Vec<Option<&'static str>>,
+    font_samples: RefCell<HashMap<Option<String>, Text>>,
     theme: Theme,
     scroll: f32,
     at: Option<(f32, f32)>,
@@ -450,6 +450,8 @@ pub struct Settings {
     sweep: Option<(Along, usize)>,
     /// The list that is open, by item.
     unfolded: Option<usize>,
+    /// First visible font in its open list.
+    list_offset: usize,
     /// Shortcut waiting for its keys.
     listening: Option<usize>,
     trouble: Option<&'static str>,
@@ -552,8 +554,8 @@ impl Settings {
         head.visual.SetOffset(ui.v3((SIDE, 0.0)))?;
         let frame = Frame::open(ui, proc, SIZE, glass::ROUND, &root)?;
         Ok(Self {
-            frame, glass, seen: None, page: Page::Look, last: std::array::from_fn(|i| SECTIONS[i].tabs[0].0), title: "", items: vec![], font_samples: vec![], font_families: vec![], theme: Theme::default(), scroll: 0.0,
-            at: None, held: None, sweep: None, unfolded: None, listening: None, trouble: None, sheet, under, text, over, fold, folded: true, live: Live::default(), bead, wash, side, head, thumbs, ask, tall: 0.0, washed: None, asked: false, pet: None, art: None, turned: None,
+            frame, glass, seen: None, page: Page::Look, last: std::array::from_fn(|i| SECTIONS[i].tabs[0].0), title: "", items: vec![], font_samples: RefCell::default(), theme: Theme::default(), scroll: 0.0,
+            at: None, held: None, sweep: None, unfolded: None, list_offset: 0, listening: None, trouble: None, sheet, under, text, over, fold, folded: true, live: Live::default(), bead, wash, side, head, thumbs, ask, tall: 0.0, washed: None, asked: false, pet: None, art: None, turned: None,
             pictured: 0,
             samples: Default::default(),
             sky: None,
@@ -659,14 +661,6 @@ impl Settings {
     }
 
     pub fn fill(&mut self, ui: &Ui, page: Page, items: Vec<Item>, theme: &Theme) -> Result<()> {
-        let has_font_choice = items.iter().any(|item| matches!(item, Item::Choice { what: Which::Font, .. }));
-        if has_font_choice {
-            let families: Vec<_> = crate::app::font_families().iter().map(|(_, family)| *family).collect();
-            if self.font_families != families {
-                self.font_samples = families.iter().map(|family| Text::new(*family)).collect::<Result<_>>()?;
-                self.font_families = families;
-            }
-        }
         let turned = page != self.page;
         if matches!(self.sweep, Some((Along::Item(_), _))) && (turned || items.len() != self.items.len()) {
             self.sweep = None;
@@ -675,6 +669,7 @@ impl Settings {
             self.scroll = 0.0;
             self.held = None;
             self.unfolded = None;
+            self.list_offset = 0;
             self.listening = None;
             self.rename_edit = None;
             self.rename_all_selected = false;
@@ -825,6 +820,19 @@ impl Settings {
     }
 
     pub fn wheel(&mut self, ui: &Ui, delta: f32) -> Result<()> {
+        let font_count = self.open_list().and_then(|list| {
+            (list.what == Which::Font && self.spot().is_some_and(|at| inside(list.area, at))).then_some(list.options.len())
+        });
+        if let Some(count) = font_count {
+            let rows = if delta.abs() >= 60.0 { (delta / 40.0).round() as isize } else { delta.signum() as isize };
+            let end = count.saturating_sub(crate::settings::list::VISIBLE_FONT_ROWS) as isize;
+            let next = (self.list_offset as isize - rows).clamp(0, end) as usize;
+            if next != self.list_offset {
+                self.list_offset = next;
+                self.paint_list(ui)?;
+            }
+            return Ok(());
+        }
         let to = (self.scroll - delta * 0.6).clamp(0.0, self.longest());
         if to == self.scroll || self.held.is_some() {
             return Ok(());
@@ -1041,6 +1049,7 @@ impl Settings {
         if let Some(OpenList { what, over, .. }) = self.open_list() {
             // A click beside it only closes it.
             self.unfolded = None;
+            self.list_offset = 0;
             return Some(over.map_or(Pick::Quiet, |n| Pick::Choose(what, n)));
         }
         let page = y + self.scroll;
@@ -1114,11 +1123,18 @@ impl Settings {
                 self.held = Some(i);
                 self.slide(i, x, false)
             }
-            Item::List { options, .. } => {
+            Item::List { options, at, what, .. } => {
                 if !inside(list_areas(options, from).0, (x, y)) {
                     return None;
                 }
                 self.unfolded = Some(i);
+                self.list_offset = if *what == Which::Font {
+                    at.unwrap_or(0)
+                        .saturating_sub(crate::settings::list::VISIBLE_FONT_ROWS / 2)
+                        .min(options.len().saturating_sub(crate::settings::list::VISIBLE_FONT_ROWS))
+                } else {
+                    0
+                };
                 Some(Pick::Quiet)
             }
             Item::Things => {

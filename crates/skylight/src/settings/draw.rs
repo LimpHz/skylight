@@ -186,7 +186,7 @@ impl Settings {
                 }
                 Ok(())
             }
-            Item::Choice { label, note, options, at, what } => {
+            Item::Choice { label, note, options, at, .. } => {
                 let areas = choice_areas(options, middle);
                 let all: f32 = areas.iter().map(|a| a.2).sum();
                 self.label(c, label, note, y, h, W - INSET * 3.0 - all, white, 1.0)?;
@@ -194,8 +194,7 @@ impl Settings {
                 for (n, (area, text)) in areas.into_iter().zip(options).enumerate() {
                     let on = *at == Some(n);
                     let ink = c.white(if on { 1.0 } else { 0.65 })?;
-                    let renderer = if *what == Which::Font { &self.font_samples[n] } else { c.text };
-                    renderer.draw(c.dc, text, style(13.0, 560.0, Align::Center), area, &ink)?;
+                    c.text.draw(c.dc, text, style(13.0, 560.0, Align::Center), area, &ink)?;
                 }
                 Ok(())
             }

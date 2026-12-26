@@ -22,7 +22,7 @@ use crate::{autostart, keys};
 use skylight_model::{Buds, Thing, Tone};
 use crate::config::discord_id;
 
-use os::{FONTS, LIKE_SYSTEM, STARTUP, UNANIMATED};
+use os::{LIKE_SYSTEM, STARTUP, UNANIMATED};
 
 const BUDS: [Buds; 3] = [Buds::Stem, Buds::Round, Buds::Hook];
 
@@ -737,9 +737,14 @@ impl App {
                     options: langs.iter().map(|l| l.label().into()).collect(),
                     at: langs.iter().position(|l| *l == c.lang), what: Which::Language,
                 });
-                items.push(Item::Choice {
-                    label: tr("Font"), note: String::new(), options: FONTS.iter().map(|f| tr(f.0)).collect(),
-                    at: FONTS.iter().position(|f| f.1 == c.font.as_deref()), what: Which::Font,
+                let fonts = crate::app::font_families();
+                items.push(Item::List {
+                    label: tr("Font").into(),
+                    options: fonts.iter().enumerate().map(|(i, f)| {
+                        if i < 2 { tr(&f.0).to_owned().into() } else { f.0.clone().into() }
+                    }).collect(),
+                    at: fonts.iter().position(|f| f.1.as_deref() == c.font.as_deref()),
+                    what: Which::Font,
                 });
                 // Older versions of Windows cannot look behind just one window.
                 if !behind::hides() {
@@ -1322,7 +1327,9 @@ impl App {
                 }
             }
             Pick::Choose(Which::Memory, i) => c.memory = MEMORY[i],
-            Pick::Choose(Which::Font, i) => c.font = FONTS[i].1.map(Into::into),
+            Pick::Choose(Which::Font, i) => {
+                c.font = crate::app::font_families().get(i).and_then(|font| font.1.clone());
+            }
             Pick::Choose(Which::Language, i) => if let Some(lang) = Lang::all().get(i).copied() { c.lang = lang },
             Pick::Picture => picture::choose(c.theme.slot()),
             Pick::NoPicture => {

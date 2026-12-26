@@ -2,9 +2,11 @@
 //! the page and all that moves on it.
 
 use super::*;
+use std::cell::RefCell;
 
 /// How high one line of it is.
 const OPTION: f32 = 32.0;
+pub(super) const VISIBLE_FONT_ROWS: usize = 12;
 
 /// The list that is open: its options, the chosen one, what it sets, where it is
 /// and which option is pointed at.
@@ -13,6 +15,7 @@ pub(super) struct OpenList<'a> {
     pub at: Option<usize>,
     pub what: Which,
     pub area: Area,
+    pub first: usize,
     pub over: Option<usize>,
 }
 
@@ -28,11 +31,18 @@ impl Settings {
         let (_, item, r) = self.placed().nth(self.unfolded?)?;
         let Item::List { options, at, what, .. } = item else { return None };
         let mut area = list_areas(options, r.start).1;
+        let visible = if *what == Which::Font { options.len().min(VISIBLE_FONT_ROWS) } else { options.len() };
+        let first = if *what == Which::Font {
+            self.list_offset.min(options.len().saturating_sub(visible))
+        } else {
+            0
+        };
+        area.3 = OPTION * visible as f32 + 10.0;
         // A long one moves up, so that its end stays in the window.
         area.1 = area.1.min(self.scroll + SIZE.1 - area.3 - 12.0).max(self.scroll + PAGE.1 + 4.0);
-        let line = |n: usize| (area.0, area.1 + 5.0 + n as f32 * OPTION, area.2, OPTION);
-        let over = self.spot().and_then(|at| (0..options.len()).find(|n| inside(line(*n), at)));
-        Some(OpenList { options, at: *at, what: *what, area, over })
+        let line = |n: usize| (area.0, area.1 + 5.0 + (n - first) as f32 * OPTION, area.2, OPTION);
+        let over = self.spot().and_then(|at| (first..first + visible).find(|n| inside(line(*n), at)));
+        Some(OpenList { options, at: *at, what: *what, area, first, over })
     }
 
     /// Draws the open list, or clears what is left of it.
@@ -46,21 +56,49 @@ impl Settings {
         let (x, y, w, h) = area.map_or((0.0, 0.0, 1.0, 1.0), |(x, y, w, h)| (x - 4.0, y - 2.0, w + 8.0, h + 10.0));
         self.fold.visual.SetOffset(ui.v3((x, y)))?;
         self.fold.resize(ui, (w, h))?;
-        self.fold.redraw_from(ui, (x, y), |c| self.open_list().map_or(Ok(()), |list| draw_list(c, &list)))
+        self.fold.redraw_from(ui, (x, y), |c| {
+            self.open_list().map_or(Ok(()), |list| draw_list(c, &list, &self.font_samples))
+        })
     }
 }
 
-fn draw_list(c: &Canvas, list: &OpenList) -> Result<()> {
+fn draw_list(c: &Canvas, list: &OpenList, font_samples: &RefCell<HashMap<Option<String>, Text>>) -> Result<()> {
     let area = list.area;
     c.card((area.0 - 2.0, area.1 + 3.0, area.2 + 4.0, area.3 + 3.0), 15.0, &c.color((0.0, 0.0, 0.0), 0.35)?);
     c.card(area, 14.0, &c.color((0.17, 0.17, 0.185), 1.0)?);
     c.frame(area, 14.0, 1.0, &c.white(0.16)?);
-    for (n, text) in list.options.iter().enumerate() {
-        let line = (area.0 + 5.0, area.1 + 5.0 + n as f32 * OPTION, area.2 - 10.0, OPTION);
+    let end = if list.what == Which::Font {
+        (list.first + VISIBLE_FONT_ROWS).min(list.options.len())
+    } else {
+        list.options.len()
+    };
+    if list.what == Which::Font {
+        let nearby = list.first.saturating_sub(VISIBLE_FONT_ROWS)..(end + VISIBLE_FONT_ROWS).min(list.options.len());
+        let visible: Vec<_> = nearby
+            .filter_map(|n| crate::app::font_families().get(n).map(|(_, family)| family.clone()))
+            .collect();
+        font_samples.borrow_mut().retain(|family, _| visible.contains(family));
+    }
+    for n in list.first..end {
+        let text = &list.options[n];
+        let row = n - list.first;
+        let line = (area.0 + 5.0, area.1 + 5.0 + row as f32 * OPTION, area.2 - 10.0, OPTION);
         if list.over == Some(n) {
             c.card(line, 10.0, &c.color(BLUE, 1.0)?);
         }
-        c.text.draw(c.dc, text, style(13.0, 560.0, Align::Left), (line.0 + 9.0, line.1, line.2 - 34.0, line.3), &c.white(1.0)?)?;
+        let text_area = (line.0 + 9.0, line.1, line.2 - 34.0, line.3);
+        let ink = c.white(1.0)?;
+        if list.what == Which::Font {
+            let family = crate::app::font_families().get(n).and_then(|(_, family)| family.as_deref());
+            let key = family.map(str::to_owned);
+            let mut samples = font_samples.borrow_mut();
+            if !samples.contains_key(&key) {
+                samples.insert(key.clone(), Text::new(family)?);
+            }
+            samples.get(&key).expect("font preview is cached").draw(c.dc, text, style(13.0, 560.0, Align::Left), text_area, &ink)?;
+        } else {
+            c.text.draw(c.dc, text, style(13.0, 560.0, Align::Left), text_area, &ink)?;
+        }
         if list.at == Some(n) {
             icon(c, &icons::CHECK, (line.0 + line.2 - 14.0, line.1 + line.3 / 2.0), 14.0, 1.0)?;
         }

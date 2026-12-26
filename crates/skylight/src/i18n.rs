@@ -882,7 +882,9 @@ mod tests {
                 assert_eq!(LANGUAGES[pick_locale(own)].code, expected, "{own}");
             }
         }
-        for other in ["en-US", "zh-TW", "zh-HK", "zh-Hant", "zh-Hant-CN", "fr-FR", ""] {
+        assert_eq!(LANGUAGES[pick_locale("en-US")].code, "en-US", "en-US");
+        assert_eq!(LANGUAGES[pick_locale("en-GB")].code, "en-GB", "en-GB");
+        for other in ["zh-TW", "zh-HK", "zh-Hant", "zh-Hant-CN", "fr-FR", ""] {
             assert_eq!(LANGUAGES[pick_locale(other)].code, "en", "{other}");
         }
     }

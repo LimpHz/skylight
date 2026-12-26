@@ -6,7 +6,7 @@ use crate::guide::{Button, Shown, Step};
 use crate::i18n::{fill, tr};
 use crate::pets::{Animal, COLUMNS, NICKNAME, ROWS};
 use crate::render::icons::{self, Icon};
-use crate::render::text::{style, Align};
+use crate::render::text::{style, Align, Text};
 use crate::sources::behind::Shot;
 use crate::sources::bluetooth::{self, called, Device};
 use crate::sources::picture;
@@ -129,7 +129,13 @@ pub enum Item {
     Head(&'static str),
     Row(Row),
     Slide { label: Cow<'static, str>, unit: Cow<'static, str>, range: (u32, u32), at: u32, what: Slide },
-    Choice { label: &'static str, note: String, options: Vec<&'static str>, at: Option<usize>, what: Which },
+    Choice {
+        label: &'static str,
+        note: String,
+        options: Vec<&'static str>,
+        at: Option<usize>,
+        what: Which,
+    },
     /// One of several, from a list that opens on a click.
     List { label: Cow<'static, str>, options: Vec<Cow<'static, str>>, at: Option<usize>, what: Which },
     /// Built-in themes, followed by user-created custom themes, followed by the
@@ -433,6 +439,8 @@ pub struct Settings {
     last: [Page; SECTIONS.len()],
     title: &'static str,
     items: Vec<Item>,
+    font_samples: Vec<Text>,
+    font_families: Vec<Option<&'static str>>,
     theme: Theme,
     scroll: f32,
     at: Option<(f32, f32)>,
@@ -544,7 +552,7 @@ impl Settings {
         head.visual.SetOffset(ui.v3((SIDE, 0.0)))?;
         let frame = Frame::open(ui, proc, SIZE, glass::ROUND, &root)?;
         Ok(Self {
-            frame, glass, seen: None, page: Page::Look, last: std::array::from_fn(|i| SECTIONS[i].tabs[0].0), title: "", items: vec![], theme: Theme::default(), scroll: 0.0,
+            frame, glass, seen: None, page: Page::Look, last: std::array::from_fn(|i| SECTIONS[i].tabs[0].0), title: "", items: vec![], font_samples: vec![], font_families: vec![], theme: Theme::default(), scroll: 0.0,
             at: None, held: None, sweep: None, unfolded: None, listening: None, trouble: None, sheet, under, text, over, fold, folded: true, live: Live::default(), bead, wash, side, head, thumbs, ask, tall: 0.0, washed: None, asked: false, pet: None, art: None, turned: None,
             pictured: 0,
             samples: Default::default(),
@@ -651,6 +659,14 @@ impl Settings {
     }
 
     pub fn fill(&mut self, ui: &Ui, page: Page, items: Vec<Item>, theme: &Theme) -> Result<()> {
+        let has_font_choice = items.iter().any(|item| matches!(item, Item::Choice { what: Which::Font, .. }));
+        if has_font_choice {
+            let families: Vec<_> = crate::app::font_families().iter().map(|(_, family)| *family).collect();
+            if self.font_families != families {
+                self.font_samples = families.iter().map(|family| Text::new(*family)).collect::<Result<_>>()?;
+                self.font_families = families;
+            }
+        }
         let turned = page != self.page;
         if matches!(self.sweep, Some((Along::Item(_), _))) && (turned || items.len() != self.items.len()) {
             self.sweep = None;

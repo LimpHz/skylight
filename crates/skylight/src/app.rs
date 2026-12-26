@@ -51,6 +51,10 @@ mod updates;
 #[cfg_attr(target_os = "linux", path = "linux/app.rs")]
 mod os;
 
+pub(crate) fn font_families() -> &'static [(&'static str, Option<&'static str>)] {
+    &os::FONTS
+}
+
 /// Argument that lets a new process wait for the old one.
 pub const AGAIN: &str = "--again";
 /// And the one that has it show the settings, where the user was.

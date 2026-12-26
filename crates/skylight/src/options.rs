@@ -535,7 +535,6 @@ impl App {
                 if !(camera && c.notch_split) {
                     items.push(on(tr("Wide bar"), c.wide, Pick::Wide, tr("Music and AI usage side by side")));
                 }
-                items.push(on(tr("Show swipe hints"), c.swipe_hints, Pick::SwipeHints, tr("Names the cards before and after the current card")));
             }
             Page::Showing => {
                 #[cfg(target_os = "linux")]
@@ -665,6 +664,9 @@ impl App {
                 items.push(on(tr("Save pinned ones"), c.clip_save, Pick::ClipSave, &fill(note, &[("path", &folder.display())])));
                 items.push(Item::Row(Row::new(tr("Clear everything"), End::Nothing, Pick::ClipClear).note(tr("Also pinned and saved ones").into())));
                 items.push(Item::Hint(tr("The rest is only in memory, and gone when Skylight closes. What a password manager marks as secret is left out. Nothing is sent anywhere").into()));
+            }
+            Page::CardGeneral => {
+                items.push(on(tr("Show swipe hints"), c.swipe_hints, Pick::SwipeHints, tr("Names the cards before and after the current card")));
             }
             Page::Plugins => {
                 let plain = |label: &str, note: &str| Item::Row(Row { label: label.into(), note: note.into(), end: End::Nothing, pick: None });

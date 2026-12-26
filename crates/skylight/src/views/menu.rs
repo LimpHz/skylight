@@ -42,6 +42,7 @@ pub enum Page {
     Todo,
     Calendar,
     Clips,
+    CardGeneral,
     Plugins,
     /// The settings of one of them.
     Plugin,

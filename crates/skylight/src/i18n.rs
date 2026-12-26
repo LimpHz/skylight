@@ -437,10 +437,10 @@ fn system_locale() -> Option<String> {
     )
 }
 
-/// True when `s` is a known translated label (used by `settings/find.rs` tests).
+/// True when `s` is a known label (used by `settings/find.rs` tests).
 #[cfg(test)]
 pub fn known(s: &str) -> bool {
-    LANGUAGES.iter().any(|l| l.lookup(s).is_some())
+    LANGUAGES.iter().any(|l| l.lookup(s).is_some()) || tests::has_call_site(s)
 }
 
 /// All Khmer words with their English ones (used by `linux/render/text.rs` tests).
@@ -459,6 +459,7 @@ mod tests {
     use std::collections::BTreeSet;
     use std::fs;
     use std::path::Path;
+    use std::sync::OnceLock;
 
     struct Coverage {
         plain_hit: usize,
@@ -594,6 +595,11 @@ mod tests {
             plain.insert(s.to_string());
         }
         (plain, ctx)
+    }
+
+    pub(super) fn has_call_site(s: &str) -> bool {
+        static CALL_SITES: OnceLock<BTreeSet<String>> = OnceLock::new();
+        CALL_SITES.get_or_init(|| collect_call_sites().0).contains(s)
     }
 
     fn scan_source(src: &str, plain: &mut BTreeSet<String>, ctx: &mut BTreeSet<(String, String)>) {

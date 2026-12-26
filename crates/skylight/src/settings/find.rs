@@ -9,7 +9,6 @@ const WORDS: &[(&str, &str)] = &[
     ("Hide from screenshots and sharing", "privacy private record recording stream obs zoom teams"),
     ("Language", "khmer cambodian chinese turkish english translate translation"),
     ("Font", "text letters typeface"),
-    ("System-default", "default system native San Francisco SF Pro segoe sans serif"),
     ("Check for updates", "upgrade version new"),
     ("Look for new versions", "update upgrade"),
     ("Auto hide", "disappear vanish away"),

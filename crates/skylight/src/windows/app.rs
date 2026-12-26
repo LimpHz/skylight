@@ -30,9 +30,10 @@ pub(super) const LIKE_SYSTEM: &str = "Like Windows";
 #[cfg(windows)]
 pub(super) const UNANIMATED: &str = "Animations are switched off in Windows";
 
-/// The same on a Mac.
+/// Fonts for a Mac, with its native system font selected by default.
 #[cfg(target_os = "macos")]
-pub(super) const FONTS: [(&str, Option<&str>); 5] = [
+pub(super) const FONTS: [(&str, Option<&str>); 6] = [
+    ("Match macOS", Some(crate::config::MACOS_SYSTEM_FONT)),
     ("Inter", None),
     ("Helvetica", Some("Helvetica Neue")),
     ("Avenir", Some("Avenir Next")),

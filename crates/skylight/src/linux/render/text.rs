@@ -129,7 +129,12 @@ impl Text {
             system: OnceCell::new(),
         };
         if let Some(name) = family {
-            let query = fontdb::Query { families: &[fontdb::Family::Name(name)], ..Default::default() };
+            let family = if name == "sans-serif" {
+                fontdb::Family::SansSerif
+            } else {
+                fontdb::Family::Name(name)
+            };
+            let query = fontdb::Query { families: std::slice::from_ref(&family), ..Default::default() };
             let regular = fonts.database().query(&query);
             let chosen = regular.and_then(|id| fonts.load(id));
             if let Some(at) = chosen {

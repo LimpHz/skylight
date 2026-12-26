@@ -25,7 +25,8 @@ use x11rb::protocol::xproto::*;
 use x11rb::protocol::Event;
 
 /// Fonts most systems have. Inter is built in, so it has no name here.
-pub(super) const FONTS: [(&str, Option<&str>); 5] = [
+pub(super) const FONTS: [(&str, Option<&str>); 6] = [
+    ("System-default", Some(crate::config::LINUX_SYSTEM_FONT)),
     ("Inter", None),
     ("Ubuntu", Some("Ubuntu")),
     ("Noto Sans", Some("Noto Sans")),

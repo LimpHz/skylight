@@ -21,6 +21,8 @@ const MAX_SETTLE: Duration = Duration::from_millis(500);
 pub const HOVER_DELAY_STEP_MS: u32 = 40;
 pub const HOVER_DELAY_MAX: u32 = 20;
 pub const MACOS_SYSTEM_FONT: &str = ".AppleSystemUIFont";
+pub const WINDOWS_SYSTEM_FONT: &str = "Segoe UI";
+pub const LINUX_SYSTEM_FONT: &str = "sans-serif";
 
 #[derive(Default)]
 struct SaveState {
@@ -277,7 +279,13 @@ impl Default for Config {
             hide: if cfg!(target_os = "macos") { Hide::Off } else { Hide::Apps }, edge: true, alerts: true, motion: Motion::Windows, hover_delay: 3, stretchy: true, single: true, power: true, devices: true, low: 20, memory: Memory::Open, pet: None, pet_names: vec![], visits: true, visit_minutes: 45, visit_done: false, visit_notice: false,
             hide_when_idle: false, wide: true, lyrics: true, lyrics_beside: false, replies: true, private: false, updates: true, calls: true, numbers: true, offered: false, hooked: true, logged: true, agent: true, commands: false, usage: true, startup: true, focus: 25, rest: 5, quiet_break: false, focus_card: true, todo_card: false, calendar_card: true, plugin_news: true, plugin_auto: false, bar_icon: String::new(), bar_ai: true, bar_date: false, bar_clock: false, bar_battery: false, bar_tasks: false, shortcuts: true,
             keys: ["Ctrl+Alt+I", "Ctrl+Alt+M", "Ctrl+Alt+P"].map(Into::into), lang: Lang::default(),
-            font: if cfg!(target_os = "macos") { Some(MACOS_SYSTEM_FONT.into()) } else { None },
+            font: Some((if cfg!(target_os = "macos") {
+                MACOS_SYSTEM_FONT
+            } else if cfg!(windows) {
+                WINDOWS_SYSTEM_FONT
+            } else {
+                LINUX_SYSTEM_FONT
+            }).into()),
             favourite: None, notify: vec![], looks: vec![], discord_app: String::new(),
             github: false, github_checks: true, github_review_requests: true, github_reviews: true, github_merges: true }
     }
@@ -1455,10 +1463,16 @@ mod tests {
     }
 
     #[test]
-    fn macos_system_font_is_the_default_only_on_macos() {
+    fn system_font_is_the_default_on_each_platform() {
         assert_eq!(
             Config::default().font.as_deref(),
-            cfg!(target_os = "macos").then_some(MACOS_SYSTEM_FONT),
+            Some(if cfg!(target_os = "macos") {
+                MACOS_SYSTEM_FONT
+            } else if cfg!(windows) {
+                WINDOWS_SYSTEM_FONT
+            } else {
+                LINUX_SYSTEM_FONT
+            }),
         );
     }
 

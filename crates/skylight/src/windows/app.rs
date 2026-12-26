@@ -16,7 +16,8 @@ use windows::UI::Composition::{Compositor, ContainerVisual};
 
 /// Fonts that come with Windows and suit small sizes. Inter is built in, so it has no name here.
 #[cfg(windows)]
-pub(super) const FONTS: [(&str, Option<&str>); 5] = [
+pub(super) const FONTS: [(&str, Option<&str>); 6] = [
+    ("System-default", Some(crate::config::WINDOWS_SYSTEM_FONT)),
     ("Inter", None),
     ("Segoe UI", Some("Segoe UI Variable")),
     ("Bahnschrift", Some("Bahnschrift")),
@@ -33,7 +34,7 @@ pub(super) const UNANIMATED: &str = "Animations are switched off in Windows";
 /// Fonts for a Mac, with its native system font selected by default.
 #[cfg(target_os = "macos")]
 pub(super) const FONTS: [(&str, Option<&str>); 6] = [
-    ("Match macOS", Some(crate::config::MACOS_SYSTEM_FONT)),
+    ("System-default", Some(crate::config::MACOS_SYSTEM_FONT)),
     ("Inter", None),
     ("Helvetica", Some("Helvetica Neue")),
     ("Avenir", Some("Avenir Next")),

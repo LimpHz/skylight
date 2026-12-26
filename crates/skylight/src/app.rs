@@ -12,6 +12,7 @@ use crate::shape::Shape;
 use crate::sources::levels::Levels;
 use crate::sources::voice::Trouble;
 use crate::sources::{self, ai, behind, github, lyrics, media, memory, notices, plugins, power, store, Event, Pane};
+use crate::theme::Corner;
 use crate::ui::{Layer, Ui};
 use crate::views::parts::icon;
 use crate::views::ai::Ai;
@@ -1033,9 +1034,25 @@ impl App {
 
     fn swipe_hint_padding(&self) -> f32 {
         if self.state.wanted() && self.state.swipe_targets().0.is_some() {
-            SWIPE_HINT_TOP + SWIPE_HINT_HEIGHT + SWIPE_HINT_GAP
+            self.swipe_hint_top() + SWIPE_HINT_HEIGHT + SWIPE_HINT_GAP
         } else {
             0.0
+        }
+    }
+
+    fn swipe_hint_top(&self) -> f32 {
+        if !self.config.notch && self.config.theme.corner == Corner::Hex {
+            SWIPE_HINT_TOP.max(self.config.theme.round as f32)
+        } else {
+            SWIPE_HINT_TOP
+        }
+    }
+
+    fn swipe_hint_side_padding(&self) -> f32 {
+        if !self.config.notch && self.config.theme.corner == Corner::Hex {
+            self.config.theme.round as f32 + 8.0
+        } else {
+            8.0
         }
     }
 
@@ -1164,7 +1181,12 @@ impl App {
         // Under the camera the closed bar keeps the pill's round, though the
         // body is taller. Beside it, the corners are like the camera's.
         let round = if beside { NOTCH_ROUND } else { PILL / 2.0 };
-        self.main.tighten(&self.ui, self.camera.filter(|_| !open).map(|_| round))?;
+        let round = if !open && self.config.theme.corner == Corner::Hex {
+            Some(NOTCH_ROUND)
+        } else {
+            self.camera.filter(|_| !open).map(|_| round)
+        };
+        self.main.tighten(&self.ui, round)?;
         // Opening never makes it narrower, or its ends would slip away from
         // under the pointer.
         let brief = view == View::Expanded(Kind::Status);
@@ -1194,7 +1216,12 @@ impl App {
             }
         }
         let grow = if self.hover && !open { 6.0 } else { 0.0 };
-        let height = size.1 + hint_pad;
+        let hex_bottom_pad = if open && self.config.theme.corner == Corner::Hex {
+            self.config.theme.round as f32
+        } else {
+            0.0
+        };
+        let height = size.1 + hint_pad + hex_bottom_pad;
         let drawn = if size.1 > 0.0 { (wide + grow, height + grow / 2.0) } else { size };
         if height + SPARE > self.windows.room {
             self.make_room(height + SPARE)?;
@@ -2538,7 +2565,7 @@ impl App {
         if !self.state.wanted() {
             return None;
         }
-        swipe_hint_direction(x, y - self.below() - SWIPE_HINT_TOP, self.swipe_hint_width)
+        swipe_hint_direction(x, y - self.below() - self.swipe_hint_top(), self.swipe_hint_width)
     }
 
     fn down(&mut self, x: f32, y: f32) -> Result<()> {
@@ -2679,11 +2706,12 @@ impl App {
         let left = format!("< {}", crate::i18n::tr(swipe_name(left)));
         let right = format!("{} >", crate::i18n::tr(swipe_name(right)));
         let pad = self.swipe_hint_padding();
+        let edge = self.swipe_hint_side_padding();
         self.swipe_hint.resize(&self.ui, (wide, SWIPE_HINT_HEIGHT))?;
-        self.swipe_hint.visual.SetOffset(self.ui.v3((start, SWIPE_HINT_TOP - pad)))?;
+        self.swipe_hint.visual.SetOffset(self.ui.v3((start, self.swipe_hint_top() - pad)))?;
         self.swipe_hint.redraw(&self.ui, |c| {
-            c.text.draw(c.dc, &left, style(11.0, 550.0, Align::Left), (8.0, 0.0, wide / 2.0 - 12.0, SWIPE_HINT_HEIGHT), &c.white(0.55)?)?;
-            c.text.draw(c.dc, &right, style(11.0, 550.0, Align::Right), (wide / 2.0, 0.0, wide / 2.0 - 8.0, SWIPE_HINT_HEIGHT), &c.white(0.55)?)
+            c.text.draw(c.dc, &left, style(11.0, 550.0, Align::Left), (edge, 0.0, wide / 2.0 - edge - 4.0, SWIPE_HINT_HEIGHT), &c.white(0.55)?)?;
+            c.text.draw(c.dc, &right, style(11.0, 550.0, Align::Right), (wide / 2.0, 0.0, wide / 2.0 - edge, SWIPE_HINT_HEIGHT), &c.white(0.55)?)
         })?;
         if self.swipe_hint_added {
             self.main.content.Children()?.Remove(&self.swipe_hint.visual)?;

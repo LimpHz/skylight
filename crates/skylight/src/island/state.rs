@@ -36,6 +36,52 @@ pub enum Kind {
     Menu,
 }
 
+impl Kind {
+    pub fn saved_name(self) -> Option<&'static str> {
+        Some(match self {
+            Self::Music => "music",
+            Self::Ai => "ai",
+            Self::Notice => "notice",
+            Self::Status => "status",
+            Self::Call => "call",
+            Self::Run => "run",
+            Self::Connect => "connect",
+            Self::Focus => "focus",
+            Self::Todo => "todo",
+            Self::Calendar => "calendar",
+            Self::Clips => "clips",
+            Self::Memory => "memory",
+            Self::Plugin => "plugin",
+            Self::Update => "update",
+            Self::Pet => "pet",
+            Self::Reminder => "reminder",
+            Self::Menu => return None,
+        })
+    }
+
+    pub fn from_saved_name(name: &str) -> Option<Self> {
+        Some(match name {
+            "music" => Self::Music,
+            "ai" => Self::Ai,
+            "notice" => Self::Notice,
+            "status" => Self::Status,
+            "call" => Self::Call,
+            "run" => Self::Run,
+            "connect" => Self::Connect,
+            "focus" => Self::Focus,
+            "todo" => Self::Todo,
+            "calendar" => Self::Calendar,
+            "clips" => Self::Clips,
+            "memory" => Self::Memory,
+            "plugin" => Self::Plugin,
+            "update" => Self::Update,
+            "pet" => Self::Pet,
+            "reminder" => Self::Reminder,
+            _ => return None,
+        })
+    }
+}
+
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum View {
     /// Put away by the user.
@@ -60,6 +106,8 @@ pub struct State {
     ready: Vec<Kind>,
     /// Activity the user swiped to.
     picked: Option<Kind>,
+    continue_where_left_off: bool,
+    last_used: Option<Kind>,
     expanded: Option<Kind>,
     /// Briefly expanded without the user asking.
     alert: Option<Kind>,
@@ -87,6 +135,18 @@ pub struct State {
 impl State {
     pub fn new(wide: bool, quiet: bool) -> Self {
         Self { wide, quiet, ..Default::default() }
+    }
+
+    pub fn set_continue_where_left_off(&mut self, on: bool) {
+        self.continue_where_left_off = on;
+    }
+
+    pub fn set_last_used(&mut self, kind: Option<Kind>) {
+        self.last_used = kind.filter(|kind| *kind != Kind::Menu);
+    }
+
+    pub fn last_used(&self) -> Option<Kind> {
+        self.last_used
     }
 
     /// What may be on the bar, of the live or ready activities.
@@ -172,16 +232,45 @@ impl State {
 
     /// Opens the activity under the pointer.
     pub fn expand(&mut self, under: Option<Kind>) {
-        match self.view() {
-            View::Compact { main, .. } => self.expanded = under.or(Some(main)),
-            View::Step { .. } => self.expanded = under.or(Some(Kind::Ai)),
+        self.expand_to(under, false);
+    }
+
+    /// Opens the last-used activity ahead of the one under the pointer.
+    pub fn expand_resuming(&mut self, under: Option<Kind>) {
+        self.expand_to(under, true);
+    }
+
+    fn expand_to(&mut self, under: Option<Kind>, resume_first: bool) {
+        let resume = self.resume_kind();
+        let prefer = |under| if resume_first { resume.or(under) } else { under.or(resume) };
+        let expanded = match self.view() {
+            View::Compact { main, .. } => prefer(under).or(Some(main)),
+            View::Step { .. } => prefer(under).or(Some(Kind::Ai)),
             View::Bar { music, ai, bubble } => {
                 let first = if music { Some(Kind::Music) } else if ai { Some(Kind::Ai) } else { bubble };
                 // With only the user's own things on it, what is ready.
-                self.expanded = under.or(first).or_else(|| self.seen(&self.ready).next());
+                prefer(under).or(first).or_else(|| self.seen(&self.ready).next())
             }
-            View::Idle => self.expanded = self.seen(&self.ready).next(),
-            _ => {}
+            View::Idle => resume.or_else(|| self.seen(&self.ready).next()),
+            _ => None,
+        };
+        if let Some(kind) = expanded {
+            self.expanded = Some(kind);
+            self.remember(kind);
+        }
+    }
+
+    fn resume_kind(&self) -> Option<Kind> {
+        if !self.continue_where_left_off {
+            return None;
+        }
+        let kind = self.last_used?;
+        (self.seen(&self.live).any(|seen| seen == kind) || self.seen(&self.ready).any(|seen| seen == kind)).then_some(kind)
+    }
+
+    fn remember(&mut self, kind: Kind) {
+        if kind != Kind::Menu {
+            self.last_used = Some(kind);
         }
     }
 
@@ -292,6 +381,7 @@ impl State {
         if self.expanded.is_some() {
             self.expanded = Some(next);
         }
+        self.remember(next);
     }
 
     /// Expands on its own. Ends with `alert_over` or `collapse`.
@@ -303,11 +393,15 @@ impl State {
     pub fn open(&mut self, kind: Kind) {
         self.hidden = false;
         self.expanded = Some(kind);
+        self.remember(kind);
     }
 
     /// Keeps what an alert shows open, as if the user had opened it.
     pub fn adopt(&mut self) {
         self.expanded = self.alert.take().or(self.expanded);
+        if let Some(kind) = self.expanded {
+            self.remember(kind);
+        }
     }
 
     pub fn alert_over(&mut self) {
@@ -408,6 +502,65 @@ mod tests {
         assert_eq!(s.view(), View::Idle);
         s.expand(None);
         assert_eq!(s.view(), View::Expanded(Focus));
+    }
+
+    #[test]
+    fn saved_card_names_round_trip() {
+        for kind in [
+            Music, Ai, Notice, Status, Call, Run, Connect, Focus, Todo, Calendar,
+            Clips, Memory, Plugin, Update, Pet, Reminder,
+        ] {
+            assert_eq!(Kind::from_saved_name(kind.saved_name().unwrap()), Some(kind));
+        }
+        assert_eq!(Menu.saved_name(), None);
+    }
+
+    #[test]
+    fn swiping_updates_the_last_used_card() {
+        let mut s = with(&[Music, Calendar]);
+        s.expand(Some(Music));
+        s.swipe(true);
+        assert_eq!(s.last_used(), Some(Calendar));
+    }
+
+    #[test]
+    fn continues_to_the_last_used_card_when_available() {
+        let mut s = with(&[Music]);
+        s.set_ready(Calendar, true);
+        s.set_continue_where_left_off(true);
+        s.set_last_used(Some(Calendar));
+        s.expand(None);
+        assert_eq!(s.view(), View::Expanded(Calendar));
+        assert_eq!(s.last_used(), Some(Calendar));
+
+        s.close();
+        s.expand(Some(Music));
+        assert_eq!(s.view(), View::Expanded(Music));
+    }
+
+    #[test]
+    fn hover_resume_takes_precedence_over_the_card_under_the_pointer() {
+        let mut s = with(&[Ai]);
+        s.set_ready(Memory, true);
+        s.set_continue_where_left_off(true);
+        s.set_last_used(Some(Memory));
+        s.expand_resuming(Some(Ai));
+        assert_eq!(s.view(), View::Expanded(Memory));
+    }
+
+    #[test]
+    fn unavailable_or_disabled_resume_uses_the_normal_card() {
+        let mut s = with(&[Music]);
+        s.set_continue_where_left_off(true);
+        s.set_last_used(Some(Calendar));
+        s.expand(None);
+        assert_eq!(s.view(), View::Expanded(Music));
+
+        s.close();
+        s.set_ready(Calendar, true);
+        s.set_continue_where_left_off(false);
+        s.expand(None);
+        assert_eq!(s.view(), View::Expanded(Music));
     }
 
     #[test]

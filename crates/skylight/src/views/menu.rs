@@ -228,6 +228,8 @@ pub enum Pick {
     Usage,
     /// Show or hide labels for the adjacent cards above the island.
     SwipeHints,
+    /// Resume the most recently used island card.
+    ContinueWhereLeftOff,
     Numbers,
     #[cfg_attr(not(windows), allow(dead_code))]
     Private,

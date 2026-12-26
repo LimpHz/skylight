@@ -667,6 +667,7 @@ impl App {
             }
             Page::CardGeneral => {
                 items.push(on(tr("Show swipe hints"), c.swipe_hints, Pick::SwipeHints, tr("Names the cards before and after the current card")));
+                items.push(on(tr("Continue where you left off"), c.continue_where_left_off, Pick::ContinueWhereLeftOff, tr("Open to the card you last used")));
             }
             Page::Plugins => {
                 let plain = |label: &str, note: &str| Item::Row(Row { label: label.into(), note: note.into(), end: End::Nothing, pick: None });
@@ -1460,6 +1461,10 @@ impl App {
             }
             Pick::Private => c.private ^= true,
             Pick::SwipeHints => c.swipe_hints ^= true,
+            Pick::ContinueWhereLeftOff => {
+                c.continue_where_left_off ^= true;
+                self.state.set_continue_where_left_off(c.continue_where_left_off);
+            }
             Pick::Replies => {
                 c.replies ^= true;
                 if let Some(view) = self.views.ai.as_mut().filter(|_| !c.replies) {
@@ -1806,6 +1811,10 @@ impl App {
             return Ok(false);
         }
         self.config = config;
+        self.state.set_continue_where_left_off(self.config.continue_where_left_off);
+        if self.state.last_used().is_none() {
+            self.state.set_last_used(self.config.last_card.as_deref().and_then(Kind::from_saved_name));
+        }
         // First, and whatever becomes of the rest: a tool that was switched off
         // must not keep our hook because something could not be drawn.
         let disconnects = external_ai_disconnects(&before, &self.config);

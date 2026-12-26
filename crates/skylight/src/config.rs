@@ -150,6 +150,10 @@ pub struct Config {
     pub single: bool,
     /// Show the names of the cards before and after the current card.
     pub swipe_hints: bool,
+    /// Open to the card the user last used.
+    pub continue_where_left_off: bool,
+    /// Stable name of the last card, when it can be resumed.
+    pub last_card: Option<String>,
     /// Say when the charger, the power mode or the battery changes.
     pub power: bool,
     /// Say when a Bluetooth device comes or goes.
@@ -288,7 +292,7 @@ impl Default for Config {
         Self { theme: Theme::default(), active_custom: None, notch: false, notch_split: false, split_long: false, settings_black: 100, fullscreen: false,
             // A Mac keeps the island below the camera or the menu bar, where an
             // app window is nearly always under it.
-            hide: if cfg!(target_os = "macos") { Hide::Off } else { Hide::Apps }, edge: true, alerts: true, motion: Motion::Windows, hover_delay: 3, stretchy: true, single: true, swipe_hints: true, power: true, devices: true, low: 20, memory: Memory::Open, pet: None, pet_names: vec![], visits: true, visit_minutes: 45, visit_done: false, visit_notice: false,
+            hide: if cfg!(target_os = "macos") { Hide::Off } else { Hide::Apps }, edge: true, alerts: true, motion: Motion::Windows, hover_delay: 3, stretchy: true, single: true, swipe_hints: true, continue_where_left_off: false, last_card: None, power: true, devices: true, low: 20, memory: Memory::Open, pet: None, pet_names: vec![], visits: true, visit_minutes: 45, visit_done: false, visit_notice: false,
             hide_when_idle: false, wide: true, lyrics: true, lyrics_beside: false, replies: true, steps: true, step_files: true, private: false, updates: true, calls: true, numbers: true, offered: false, hooked: true, logged: true, agent: true, commands: false, usage: true, startup: true, focus: 25, rest: 5, quiet_break: false, focus_card: true, todo_card: false, calendar_card: true, clip_card: false, clip_save: false, plugin_news: true, plugin_auto: false, bar_icon: String::new(), bar_ai: true, bar_date: false, bar_clock: false, bar_battery: false, bar_tasks: false, shortcuts: true,
             keys: ["Ctrl+Alt+I", "Ctrl+Alt+M", "Ctrl+Alt+P", "Ctrl+Alt+H"].map(Into::into), lang: Lang::default(),
             font: Some((if cfg!(target_os = "macos") {
@@ -637,6 +641,8 @@ impl Config {
                 "break_minutes" => c.rest = value.parse().unwrap_or(5).clamp(1, 600),
                 "pause_music_on_break" => c.quiet_break = on,
                 "focus_on_island" => c.focus_card = on,
+                "continue_where_left_off" => c.continue_where_left_off = on,
+                "last_card" => c.last_card = (value != "none").then(|| value.into()),
                 "todo_on_island" => c.todo_card = on,
                 "calendar_on_island" => c.calendar_card = on,
                 "clipboard_on_island" => c.clip_card = on,
@@ -856,6 +862,9 @@ impl Config {
              pause_music_on_break = {}\n\
              # The focus timer's card on the island, to start it from.\n\
              focus_on_island = {}\n\
+             # Open to the last card you used.\n\
+             continue_where_left_off = {}\n\
+             last_card = {}\n\
              # The to-do card on the island. Its tasks are in todo.txt, beside this file.\n\
              todo_on_island = {}\n\
              # The card with the month on the island.\n\
@@ -917,7 +926,7 @@ impl Config {
             yes(self.agent),
             yes(self.commands),
             yes(self.usage),
-            yes(self.numbers), yes(self.calls), yes(self.offered), self.focus, self.rest, yes(self.quiet_break), yes(self.focus_card), yes(self.todo_card), yes(self.calendar_card), yes(self.clip_card), yes(self.clip_save), yes(self.plugin_news), yes(self.plugin_auto), self.bar_icon, yes(self.bar_ai), yes(self.bar_date), yes(self.bar_clock), yes(self.bar_battery), yes(self.bar_tasks), yes(self.shortcuts),
+            yes(self.numbers), yes(self.calls), yes(self.offered), self.focus, self.rest, yes(self.quiet_break), yes(self.focus_card), yes(self.continue_where_left_off), self.last_card.as_deref().unwrap_or("none"), yes(self.todo_card), yes(self.calendar_card), yes(self.clip_card), yes(self.clip_save), yes(self.plugin_news), yes(self.plugin_auto), self.bar_icon, yes(self.bar_ai), yes(self.bar_date), yes(self.bar_clock), yes(self.bar_battery), yes(self.bar_tasks), yes(self.shortcuts),
             self.keys[0], self.keys[1], self.keys[2], self.keys[3],
             self.lang.code(),
             self.font.as_deref().unwrap_or(""),
@@ -1347,7 +1356,7 @@ fn look_text((name, (thing, tone)): &(String, (Thing, Tone))) -> String {
 
 fn valid_value(key: &str, value: &str) -> bool {
     const BOOLS: &[&str] = &[
-        "theme_snow", "theme_tree", "notch", "notch_split", "split_long", "show_in_fullscreen", "stretchy", "swipe_moves_one", "swipe_hints",
+        "theme_snow", "theme_tree", "notch", "notch_split", "split_long", "show_in_fullscreen", "stretchy", "swipe_moves_one", "swipe_hints", "continue_where_left_off",
         "top_edge", "alerts_while_hidden", "power_alerts", "bluetooth_alerts", "hide_when_idle", "wide", "lyrics", "lyrics_beside",
         "replies", "ai_steps", "ai_step_files", "private", "connect_ai_tool", "logged_ai_tool", "third_ai_tool", "third_ai_tool_commands", "usage",
         "start_with_windows", "usage_percent", "calls", "voice_chat_offered", "pause_music_on_break", "focus_on_island",
@@ -1368,6 +1377,7 @@ fn valid_value(key: &str, value: &str) -> bool {
         "low_battery" | "settings_black" | "pet_minutes" | "focus_minutes" | "break_minutes" | "hover_delay_ms" => value.parse::<u32>().is_ok(),
         "hover_delay" => value.parse::<u32>().is_ok_and(|setting| setting <= HOVER_DELAY_MAX),
         "font_size" => value.parse::<u32>().is_ok(),
+        "last_card" => matches!(value, "music" | "ai" | "notice" | "status" | "call" | "run" | "connect" | "focus" | "todo" | "calendar" | "clips" | "memory" | "plugin" | "update" | "pet" | "reminder" | "none"),
         "memory" => matches!(value, "off" | "open" | "bar"),
         "pet" => matches!(value, "no" | "off") || Animal::named(value).is_some(),
         "language" => crate::i18n::valid_code(value),
@@ -1491,6 +1501,8 @@ mod tests {
             font: Some("Some Font".into()),
             font_size: 125,
             swipe_hints: false,
+            continue_where_left_off: true,
+            last_card: Some("calendar".into()),
             favourite: Some("Player.exe".into()),
             notify: vec!["Mail".into(), "Team Chat".into()],
             looks: vec![("My buds, left = right".into(), (Thing::Buds(Buds::Hook), Tone::Pink)), ("耳机 Q45".into(), (Thing::Headphones, Tone::Silver))],
@@ -1670,6 +1682,19 @@ mod tests {
         assert!(valid_value("swipe_hints", "yes"));
         assert!(!valid_value("swipe_hints", "sometimes"));
         assert!(!Config::parse(&Config { swipe_hints: false, ..Config::default() }.text()).swipe_hints);
+    }
+
+    #[test]
+    fn continue_where_left_off_and_last_card_persist() {
+        let config = Config {
+            continue_where_left_off: true,
+            last_card: Some("calendar".into()),
+            ..Config::default()
+        };
+        assert_eq!(Config::parse(&config.text()), config);
+        assert!(!Config::parse("continue_where_left_off = invalid").continue_where_left_off);
+        assert!(!valid_value("last_card", "unknown"));
+        assert!(valid_value("last_card", "calendar"));
     }
 
     #[test]

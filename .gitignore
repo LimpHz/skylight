@@ -9,3 +9,4 @@
 *.jsonl
 .env*
 /dist
+.DS_Store

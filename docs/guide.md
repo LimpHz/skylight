@@ -260,6 +260,8 @@ Scrolling over the title closes the island as usual.
 The week begins on the day your system is set to. On Linux that is the one of your locale (`LC_TIME`). The names are in
 the language of Skylight. It needs no account and no internet.
 
+On macOS, days with events in your system calendars have a dot. Select a day to see up to three events. Skylight asks for calendar access when you open the card.
+
 **Add to island** (or **Add to notch**) under Calendar in settings takes the card off or puts it back.
 
 ## Clipboard

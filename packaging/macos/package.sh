@@ -71,6 +71,10 @@ cat > "$app/Contents/Info.plist" <<PLIST
     <key>NSHighResolutionCapable</key><true/>
     <key>NSBluetoothAlwaysUsageDescription</key>
     <string>Skylight tells you when a Bluetooth device connects or leaves.</string>
+    <key>NSCalendarsUsageDescription</key>
+    <string>Skylight shows events from your calendars on the calendar card.</string>
+    <key>NSCalendarsFullAccessUsageDescription</key>
+    <string>Skylight shows events from your calendars on the calendar card.</string>
 </dict>
 </plist>
 PLIST

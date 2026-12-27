@@ -11,6 +11,9 @@ pub mod apps;
 pub mod behind;
 pub mod bluetooth;
 pub mod calls;
+#[cfg(target_os = "macos")]
+#[path = "../mac/sources/calendar.rs"]
+pub mod calendar;
 pub mod clips;
 #[cfg_attr(target_os = "macos", allow(dead_code))]
 pub mod fastpair;
@@ -68,6 +71,8 @@ pub enum Event {
     Config(String, u64),
     /// Song on show, every player, the favourite's id, and its ordering ack.
     Media(Option<Box<media::Track>>, Vec<media::Player>, Option<String>, media::FavouriteAck),
+    #[cfg(target_os = "macos")]
+    Calendar(i32, i32, bool, Vec<(u32, String, String)>),
     Levels([f32; levels::BANDS]),
     Lyrics(String, Vec<lyrics::Line>),
     /// Tool index and what changed.

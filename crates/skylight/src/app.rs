@@ -1470,6 +1470,13 @@ impl App {
                     }
                 }
                 Event::Media(track, players, favourite, fav_ack) => self.media(track.map(|t| *t), players, favourite, fav_ack)?,
+                #[cfg(target_os = "macos")]
+                Event::Calendar(year, month, allowed, events) => {
+                    if let Some(calendar) = &mut self.views.calendar {
+                        calendar.events(&self.ui, year, month, allowed, events)?;
+                        self.refresh()?;
+                    }
+                }
                 Event::Levels(levels) => {
                     if let Some(m) = &self.views.music {
                         m.levels(&self.ui, &levels)?;
@@ -2925,7 +2932,7 @@ impl App {
             }
         }
         let under = self.cursor().and_then(|(x, _)| self.under(x));
-        if prefer_last {
+        if prefer_last || self.config.continue_where_left_off {
             self.state.expand_resuming(under);
         } else {
             self.state.expand(under);

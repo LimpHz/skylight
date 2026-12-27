@@ -12,6 +12,7 @@ use crate::render::text::{style, Align, Style};
 use crate::shape::Shape;
 use crate::sources::ai::now;
 use crate::ui::{Layer, Ui};
+use std::cell::Cell;
 use windows::core::{Interface, Result};
 
 const PAD: f32 = 22.0;
@@ -24,6 +25,8 @@ const ROW: f32 = 29.0;
 /// Six weeks hold any month, so the card and its arrows stay where they are.
 const WEEKS: usize = 6;
 const TALL: f32 = HEAD + ROW * WEEKS as f32 + 14.0;
+const AGENDA: f32 = 104.0;
+const AGENDA_TOP: f32 = HEAD + ROW * WEEKS as f32 + 15.0;
 const COMPACT: f32 = 204.0;
 /// Half the room around an arrow that still counts.
 const NEAR: f32 = 16.0;
@@ -131,10 +134,16 @@ pub struct Calendar {
     from: f32,
     today: (Month, i32),
     shown: Month,
+    selected: Option<(Month, i32)>,
     /// The day a week begins on, from 0 for Sunday.
     first: usize,
     /// Days with a reminder, and how each comes back.
     marks: Vec<(i64, Repeat)>,
+    events: Vec<(u32, String, String)>,
+    allowed: Option<bool>,
+    agenda_start: usize,
+    agenda_rest: f32,
+    agenda_scroll: Cell<bool>,
     /// Scrolled, but short of a month.
     rest: f32,
     form: Form,
@@ -157,8 +166,14 @@ impl Calendar {
             from: left(W),
             today,
             shown: today.0,
+            selected: Some(today),
             first: 0,
             marks: vec![],
+            events: vec![],
+            allowed: None,
+            agenda_start: 0,
+            agenda_rest: 0.0,
+            agenda_scroll: Cell::new(false),
             rest: 0.0,
             form: Form::Hidden,
             back: Bead::button(ui, &card.visual.cast()?)?,
@@ -179,10 +194,25 @@ impl Calendar {
             return Ok(());
         };
         // Someone who looks at this month still does when the next one begins.
-        if self.shown == self.today.0 {
+        let following_today = self.selected == Some(self.today);
+        let follows_today = self.shown == self.today.0;
+        if follows_today {
             self.shown = today.0;
         }
         self.today = today;
+        if following_today {
+            self.selected = Some(today);
+            self.agenda_start = 0;
+            self.agenda_rest = 0.0;
+        } else if follows_today && self.selected.is_some_and(|(month, _)| month != today.0) {
+            self.selected = None;
+        }
+        if follows_today {
+            self.events.clear();
+            self.allowed = None;
+            #[cfg(target_os = "macos")]
+            crate::sources::calendar::fetch(self.shown.year(), self.shown.index());
+        }
         self.draw(ui)
     }
 
@@ -195,11 +225,29 @@ impl Calendar {
         self.draw(ui)
     }
 
+    pub fn events(&mut self, ui: &Ui, year: i32, month: i32, allowed: bool, events: Vec<(u32, String, String)>) -> Result<()> {
+        if self.shown.year() != year || self.shown.index() as i32 + 1 != month {
+            return Ok(());
+        }
+        self.allowed = Some(allowed);
+        self.events = events;
+        self.agenda_start = 0;
+        self.agenda_rest = 0.0;
+        self.draw(ui)
+    }
+
     fn show(&mut self, ui: &Ui, month: Month) -> Result<()> {
         if month == self.shown {
             return Ok(());
         }
         self.shown = month;
+        self.selected = (month == self.today.0).then_some(self.today);
+        self.events.clear();
+        self.allowed = None;
+        self.agenda_start = 0;
+        self.agenda_rest = 0.0;
+        #[cfg(target_os = "macos")]
+        crate::sources::calendar::fetch(month.year(), month.index());
         self.draw(ui)
     }
 
@@ -208,8 +256,9 @@ impl Calendar {
             return Ok(());
         }
         let (width, shown, today, first) = (self.wide_card, self.shown, self.today, self.first);
-        self.card.resize(ui, (width, TALL))?;
+        self.card.resize(ui, (width, TALL + AGENDA))?;
         let arrows = arrows(width);
+        let (selected, events, allowed) = (self.selected, &self.events, self.allowed);
         let marks = &self.marks;
         self.back_at = None;
         if shown == today.0 {
@@ -247,11 +296,43 @@ impl Calendar {
                     ink = c.color(if pale { (0.1, 0.1, 0.12) } else { (1.0, 1.0, 1.0) }, 1.0)?;
                     heavy = 700.0;
                 }
+                if selected == Some((month, day)) && (month, day) != today {
+                    let tint = parts::theme_tint().unwrap_or(crate::theme::accent(RED));
+                    c.disc((x + cell / 2.0, y + ROW / 2.0), MARK, &c.color(tint, 0.68)?);
+                    ink = c.white(1.0)?;
+                    heavy = 700.0;
+                }
                 c.text.draw(c.dc, &day.to_string(), style(13.5, heavy, Align::Center), (x, y, cell, ROW), &ink)?;
                 let on = month.day(day);
-                if marks.iter().any(|(from, repeat)| repeat.falls(*from, on)) {
+                if marks.iter().any(|(from, repeat)| repeat.falls(*from, on)) || events.iter().any(|(event_day, _, _)| month == shown && *event_day as i32 == day) {
                     // On the mark of today it takes the colour of the number.
                     c.disc((x + cell / 2.0, y + ROW - 5.0), DOT, &ink);
+                }
+            }
+            let heading = selected.map_or_else(|| tr("Select a day").to_owned(), |(month, day)| fill(tr("{month} {day}"), &[("month", &tr(MONTHS[month.index()])), ("day", &day)]));
+            c.text.draw(c.dc, &heading, style(12.0, 650.0, Align::Left), (PAD, AGENDA_TOP, width - PAD * 2.0, 17.0), &c.white(0.78)?)?;
+            let day_events = events.iter().filter(|(day, _, _)| selected.is_some_and(|(month, selected_day)| month == shown && *day as i32 == selected_day)).collect::<Vec<_>>();
+            let last_start = day_events.len().saturating_sub(3);
+            let start = self.agenda_start.min(last_start);
+            let on_day = day_events.iter().skip(start).take(3).collect::<Vec<_>>();
+            if !allowed.unwrap_or(true) {
+                c.text.draw(c.dc, tr("Calendar access is off"), style(12.0, 450.0, Align::Left), (PAD, AGENDA_TOP + 20.0, width - PAD * 2.0, 18.0), &c.white(0.48)?)?;
+            } else if selected.is_none() {
+                c.text.draw(c.dc, tr("Select a day to see events"), style(12.0, 450.0, Align::Left), (PAD, AGENDA_TOP + 20.0, width - PAD * 2.0, 18.0), &c.white(0.48)?)?;
+            } else if on_day.is_empty() {
+                c.text.draw(c.dc, tr("No events"), style(12.0, 450.0, Align::Left), (PAD, AGENDA_TOP + 20.0, width - PAD * 2.0, 18.0), &c.white(0.48)?)?;
+            } else {
+                let visible = on_day.len();
+                for (i, (_, time, title)) in on_day.into_iter().enumerate() {
+                    let y = AGENDA_TOP + 19.0 + i as f32 * 18.0;
+                    c.text.draw(c.dc, time, style(11.5, 500.0, Align::Left), (PAD, y, 55.0, 17.0), &c.white(0.55)?)?;
+                    let look = c.text.fit(title, style(12.0, 500.0, Align::Left), width - PAD * 2.0 - 62.0)?;
+                    c.text.draw(c.dc, title, look, (PAD + 62.0, y, width - PAD * 2.0 - 62.0, 17.0), &c.white(0.88)?)?;
+                }
+                if day_events.len() > 3 {
+                    let shown = (start + 1, (start + visible).min(day_events.len()), day_events.len());
+                    let hint = fill(tr("Scroll to browse · {from}–{to} of {total}"), &[("from", &shown.0), ("to", &shown.1), ("total", &shown.2)]);
+                    c.text.draw(c.dc, &hint, style(10.0, 450.0, Align::Left), (PAD, AGENDA_TOP + 75.0, width - PAD * 2.0, 14.0), &c.white(0.42)?)?;
                 }
             }
             Ok(())
@@ -262,7 +343,28 @@ impl Calendar {
         let on_back = |(l, t, w, h): (f32, f32, f32, f32)| (l..l + w).contains(&x) && (t..t + h).contains(&y);
         if self.back_at.is_some_and(on_back) {
             self.show(ui, self.today.0)?;
+            self.selected = Some(self.today);
+            self.agenda_start = 0;
+            self.agenda_rest = 0.0;
+            self.draw(ui)?;
             return Ok(true);
+        }
+        let cell = (self.wide_card - PAD * 2.0) / 7.0;
+        if (HEAD..HEAD + ROW * WEEKS as f32).contains(&y) {
+            let col = ((x - PAD) / cell).floor() as i32;
+            let row = ((y - HEAD) / ROW).floor() as i32;
+            if (0..7).contains(&col) && (0..WEEKS as i32).contains(&row) {
+                if let Some((month, day)) = self.shown.cells(self.first).nth((row * 7 + col) as usize) {
+                    if month != self.shown {
+                        self.show(ui, month)?;
+                    }
+                    self.selected = Some((month, day));
+                    self.agenda_start = 0;
+                    self.agenda_rest = 0.0;
+                    self.draw(ui)?;
+                    return Ok(true);
+                }
+            }
         }
         if (y - TOP).abs() > NEAR {
             return Ok(false);
@@ -284,7 +386,7 @@ impl Activity for Calendar {
     }
 
     fn size(&self, form: Form) -> (f32, f32) {
-        if form == Form::Expanded { (self.wide_card, TALL) } else { (COMPACT, PILL) }
+        if form == Form::Expanded { (self.wide_card, TALL + AGENDA) } else { (COMPACT, PILL) }
     }
 
     fn arrange(&mut self, ui: &Ui, form: Form) -> Result<()> {
@@ -294,6 +396,13 @@ impl Activity for Calendar {
             self.shown = self.today.0;
             self.first = first_day();
             self.rest = 0.0;
+            self.selected = Some(self.today);
+            self.events.clear();
+            self.allowed = None;
+            self.agenda_start = 0;
+            self.agenda_rest = 0.0;
+            #[cfg(target_os = "macos")]
+            crate::sources::calendar::fetch(self.shown.year(), self.shown.index());
         }
         self.form = form;
         self.draw(ui)?;
@@ -323,6 +432,16 @@ impl Activity for Calendar {
     }
 
     fn scroll(&mut self, ui: &Ui, by: f32) -> Result<bool> {
+        if self.agenda_scroll.replace(false) {
+            let total = self.events.iter().filter(|(day, _, _)| self.selected.is_some_and(|(month, selected_day)| month == self.shown && *day as i32 == selected_day)).count();
+            let steps = turn(&mut self.agenda_rest, by);
+            if steps != 0 {
+                let last = total.saturating_sub(3) as i32;
+                self.agenda_start = (self.agenda_start as i32 + steps).clamp(0, last) as usize;
+                self.draw(ui)?;
+            }
+            return Ok(true);
+        }
         let months = turn(&mut self.rest, by);
         self.show(ui, self.shown.on(months))?;
         Ok(true)
@@ -330,6 +449,7 @@ impl Activity for Calendar {
 
     /// There is always another month, so the title is left to close the island.
     fn scrolls_at(&self, _: f32, y: f32) -> bool {
+        self.agenda_scroll.set((AGENDA_TOP..TALL + AGENDA).contains(&y));
         y >= NAMES.0
     }
 

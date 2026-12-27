@@ -107,4 +107,15 @@ fn helper() {
         .status()
         .expect("clang, from the Xcode command line tools, is needed");
     assert!(built.success(), "the media helper did not compile");
+
+    let calendar = std::process::Command::new("clang")
+        .args(["-O2", "-fobjc-arc", "-c", "-arch", arch, "-mmacosx-version-min=13.0", "src/mac/sources/calendar.m", "-o"])
+        .arg(format!("{out}/calendar.o"))
+        .status()
+        .expect("clang, from the Xcode command line tools, is needed");
+    assert!(calendar.success(), "the calendar helper did not compile");
+    println!("cargo:rerun-if-changed=src/mac/sources/calendar.m");
+    println!("cargo:rustc-link-arg={out}/calendar.o");
+    println!("cargo:rustc-link-lib=framework=EventKit");
+    println!("cargo:rustc-link-lib=framework=Foundation");
 }

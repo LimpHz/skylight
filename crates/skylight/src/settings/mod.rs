@@ -209,6 +209,48 @@ impl Item {
     }
 }
 
+fn note_item_height(base: f32, note_height: f32) -> f32 {
+    base.max(22.0 + 1.0 + note_height + 16.0)
+}
+
+fn link_item_height(base: f32, note_height: f32) -> f32 {
+    base.max(48.0 + note_height)
+}
+
+fn measure_item_height(ui: &Ui, item: &Item) -> Result<f32> {
+    if let Item::Hint(text) = item {
+        let note_height = ui.text.height(text, style(12.5, 480.0, Align::Left), W - INSET * 2.0)?;
+        return Ok(item.height().max(note_height + 16.0));
+    }
+    let style = style(12.0, 460.0, Align::Left);
+    let (note, width, base, link) = match item {
+        Item::Row(row) if !row.note.is_empty() => {
+            let room = W - INSET * 2.0 - if row.end == End::Nothing { 0.0 } else { 90.0 };
+            (&row.note, room, item.height(), false)
+        }
+        Item::Choice { note, options, .. } if !note.is_empty() => {
+            let room = W - INSET * 3.0 - parts(options).iter().sum::<f32>();
+            (note, room, item.height(), false)
+        }
+        Item::Input { note, value, secret, .. } if !note.is_empty() => {
+            let room = W - INSET * 3.0 - 236.0 - if *secret && !value.is_empty() { 34.0 } else { 0.0 };
+            (note, room, item.height(), false)
+        }
+        Item::Link { note, button, good, .. } if !note.is_empty() => {
+            let left = X + INSET + if good.is_some() { 40.0 } else { 0.0 };
+            let right = X + W - INSET - wide(&button.text);
+            (note, right - left - 12.0, item.height(), true)
+        }
+        _ => return Ok(item.height()),
+    };
+    let note_height = ui.text.height(note, style, width)?;
+    if link {
+        Ok(link_item_height(base, note_height))
+    } else {
+        Ok(note_item_height(base, note_height))
+    }
+}
+
 /// What is lit below the pointer: a section, a tab, something on the page, and
 /// whether a button lies over it all.
 type Lit = (Option<usize>, Option<usize>, Option<(usize, usize)>, bool);
@@ -327,11 +369,15 @@ fn drawing(s: &Shown) -> f32 {
 
 /// The buttons of an item that starts at `y`, and what each one does.
 fn buttons(item: &Item, y: f32) -> Vec<(Area, Pick)> {
+    buttons_with_height(item, y, item.height())
+}
+
+fn buttons_with_height(item: &Item, y: f32, height: f32) -> Vec<(Area, Pick)> {
     match item {
         Item::Path(page) => vec![((X, y + 12.0, W, 28.0), Pick::Page(*page))],
         Item::Link { button, .. } => {
             let w = wide(&button.text);
-            vec![((X + W - INSET - w, y + LINK / 2.0 - 17.0, w, 34.0), button.pick.clone())]
+            vec![((X + W - INSET - w, y + height / 2.0 - 17.0, w, 34.0), button.pick.clone())]
         }
         Item::Plugin(p) => {
             // The command has the whole width below, so that all of it is seen.
@@ -346,7 +392,7 @@ fn buttons(item: &Item, y: f32) -> Vec<(Area, Pick)> {
             let right = right - if gear.is_some() { 30.0 } else { 0.0 };
             let site = p.about.website.clone().filter(|_| !there).map(|w| ((right - 28.0, y + 10.0, 28.0, 28.0), Pick::PluginSite(w)));
             // The whole row switches it, or opens its settings if it has any.
-            let whole = (X, y, W, item.height());
+            let whole = (X, y, W, height);
             let end = X + W - INSET - SWITCH.0;
             let switch = if set.is_some() || p.alone { (end - 8.0, y, SWITCH.0 + INSET + 8.0, 48.0) } else { whole };
             let turn = p.command.clone().map(|c| (switch, Pick::Plugin(p.id.clone(), c)));
@@ -356,7 +402,7 @@ fn buttons(item: &Item, y: f32) -> Vec<(Area, Pick)> {
             let Named::Plugin(id, field) = target else { return vec![] };
             let bin = *secret && !value.is_empty();
             let right = X + W - INSET - if bin { 34.0 } else { 0.0 };
-            let top = y + (item.height() - 34.0) / 2.0;
+            let top = y + (height - 34.0) / 2.0;
             let mut all = vec![((right - 236.0, top, 236.0, 34.0), Pick::PluginType(id.clone(), field.clone()))];
             if bin {
                 all.push(((right + 6.0, top + 3.0, 28.0, 28.0), Pick::PluginSet(id.clone(), field.clone(), "".into())));
@@ -433,6 +479,7 @@ pub struct Settings {
     last: [Page; SECTIONS.len()],
     title: &'static str,
     items: Vec<Item>,
+    heights: Vec<f32>,
     theme: Theme,
     scroll: f32,
     at: Option<(f32, f32)>,
@@ -544,7 +591,7 @@ impl Settings {
         head.visual.SetOffset(ui.v3((SIDE, 0.0)))?;
         let frame = Frame::open(ui, proc, SIZE, glass::ROUND, &root)?;
         Ok(Self {
-            frame, glass, seen: None, page: Page::Look, last: std::array::from_fn(|i| SECTIONS[i].tabs[0].0), title: "", items: vec![], theme: Theme::default(), scroll: 0.0,
+            frame, glass, seen: None, page: Page::Look, last: std::array::from_fn(|i| SECTIONS[i].tabs[0].0), title: "", items: vec![], heights: vec![], theme: Theme::default(), scroll: 0.0,
             at: None, held: None, sweep: None, unfolded: None, listening: None, trouble: None, sheet, under, text, over, fold, folded: true, live: Live::default(), bead, wash, side, head, thumbs, ask, tall: 0.0, washed: None, asked: false, pet: None, art: None, turned: None,
             pictured: 0,
             samples: Default::default(),
@@ -682,6 +729,7 @@ impl Settings {
             _ => tr(SECTIONS[section(page)].name),
         };
         self.items = items;
+        self.heights = self.items.iter().map(|item| measure_item_height(ui, item)).collect::<Result<Vec<_>>>()?;
         self.mark_item();
         self.theme = theme.clone();
         self.pictures(ui);
@@ -779,7 +827,7 @@ impl Settings {
     }
 
     fn longest(&self) -> f32 {
-        let all: f32 = self.items.iter().map(Item::height).sum();
+        let all: f32 = self.heights.iter().sum();
         (HEAD_Y + all + PAD - SIZE.1).max(0.0)
     }
 
@@ -803,7 +851,7 @@ impl Settings {
         let mut y = HEAD_Y;
         self.items.iter().enumerate().map(move |(i, item)| {
             let from = y;
-            y += item.height();
+            y += self.heights.get(i).copied().unwrap_or_else(|| item.height());
             (i, item, from..y)
         })
     }
@@ -910,7 +958,7 @@ impl Settings {
                 // The Mac draws the whole page on the processor, so it leaves out
                 // the tiles that look the same with the pointer on them.
                 let same = cfg!(target_os = "macos");
-                let mut areas: Vec<Area> = buttons(item, r.start)
+                let mut areas: Vec<Area> = buttons_with_height(item, r.start, r.end - r.start)
                     .into_iter()
                     .filter(|b| !(same && matches!(b.1, Pick::Pet(_))))
                     .map(|b| b.0)
@@ -991,7 +1039,7 @@ impl Settings {
         let Some((_, item, r)) = self.placed().find(|(_, _, r)| r.contains(&at.1)) else { return Ok(()) };
         // A plugin is a button as a whole, below those on it.
         // The glass that slides to a chosen pet is enough.
-        let button = buttons(item, r.start).into_iter().filter(|b| !matches!(b.1, Pick::Pet(_) | Pick::Plugin(..))).map(|b| b.0).find(|a| inside(*a, at));
+        let button = buttons_with_height(item, r.start, r.end - r.start).into_iter().filter(|b| !matches!(b.1, Pick::Pet(_) | Pick::Plugin(..))).map(|b| b.0).find(|a| inside(*a, at));
         let row = presses(item).then_some((X + 5.0, r.start + 3.0, W - 10.0, r.end - r.start - 6.0));
         match button.filter(|a| a.2 < W).or(row) {
             Some(area) => self.bead.press_on(ui, area),
@@ -1031,7 +1079,7 @@ impl Settings {
         if let Some((target, name)) = self.rename_edit.take() {
             let save_hit = self.placed().find_map(|(_, item, r)| {
                 if let Item::StudioBar { action: Some((_, Pick::SaveCustom)), .. } = item {
-                    buttons(item, r.start)
+                    buttons_with_height(item, r.start, r.end - r.start)
                         .into_iter()
                         .find(|(area, pick)| *pick == Pick::SaveCustom && inside(*area, (x, page)))
                         .map(|_| Pick::SaveCustom)
@@ -1085,14 +1133,14 @@ impl Settings {
             }
         }
         // One of several is chosen where the press ends, as above.
-        if let Some(n) = tiles(&self.items[i], r).iter().position(|t| inside(t.0, (x, y))) {
+        if let Some(n) = tiles(&self.items[i], r.clone()).iter().position(|t| inside(t.0, (x, y))) {
             self.sweep = Some((Along::Item(i), n));
             return None;
         }
         match &self.items[i] {
             Item::Row(row) => row.pick.clone(),
             item @ (Item::Path(_) | Item::Link { .. } | Item::Plugin(_) | Item::Input { .. } | Item::Guide(_) | Item::StudioBar { .. } | Item::CustomRow { .. } | Item::RenameField { .. } | Item::Pets { .. }) => {
-                buttons(item, from).into_iter().find(|b| inside(b.0, (x, y))).map(|b| b.1)
+                buttons_with_height(item, from, r.end - r.start).into_iter().find(|b| inside(b.0, (x, y))).map(|b| b.1)
             }
             Item::Slide { .. } if x >= X + W - INSET - SLIDER - 12.0 => {
                 self.held = Some(i);
@@ -1278,7 +1326,7 @@ impl Settings {
 
     fn paint(&mut self, ui: &Ui) -> Result<()> {
         // No picture can be larger than this.
-        let tall = (HEAD_Y + self.items.iter().map(Item::height).sum::<f32>() + PAD).clamp(SIZE.1, 16000.0 / ui.scale);
+        let tall = (HEAD_Y + self.heights.iter().sum::<f32>() + PAD).clamp(SIZE.1, 16000.0 / ui.scale);
         if tall != self.tall {
             self.text.resize(ui, (SIZE.0 - PAGE.0, tall - PAGE.1))?;
             self.tall = tall;
@@ -1374,6 +1422,13 @@ impl Settings {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn help_notes_expand_rows_to_fit_wrapped_lines() {
+        assert_eq!(note_item_height(56.0, 15.0), 56.0);
+        assert_eq!(note_item_height(56.0, 34.0), 73.0);
+        assert_eq!(link_item_height(LINK, 36.0), 84.0);
+    }
 
     #[test]
     fn the_sidebar_ends_at_the_windows_edge() {

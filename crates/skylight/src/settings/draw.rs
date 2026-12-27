@@ -107,13 +107,17 @@ impl Settings {
     }
 
     pub(super) fn label(&self, c: &Canvas, text: &str, note: &str, y: f32, h: f32, w: f32, ink: Rgb, alpha: f32) -> Result<()> {
-        let top = if note.is_empty() { y } else { y + h / 2.0 - 20.0 };
+        let note_style = style(12.0, 460.0, Align::Left);
+        let note_height = if note.is_empty() { 0.0 } else { c.text.height(note, note_style, w)? };
+        let note_area_height = note_height.max(17.0);
+        let block_height = if note.is_empty() { h } else { 22.0 + 1.0 + note_area_height };
+        let top = y + (h - block_height) / 2.0;
         let high = if note.is_empty() { h } else { 22.0 };
         c.text.draw(c.dc, text, style(14.5, 520.0, Align::Left), (X + INSET, top, w, high), &c.color(ink, alpha)?)?;
         if note.is_empty() {
             return Ok(());
         }
-        c.text.draw(c.dc, note, style(12.0, 460.0, Align::Left), (X + INSET, top + 21.0, w, 17.0), &c.white(QUIET)?)
+        c.text.wrap(c.dc, note, note_style, (X + INSET, top + 23.0, w, note_area_height), &c.white(QUIET)?)
     }
 
     pub(super) fn draw_item(&self, ui: &Ui, c: &Canvas, item: &Item, y: f32, h: f32) -> Result<()> {
@@ -128,8 +132,13 @@ impl Settings {
                 c.text.draw(c.dc, title, style(12.5, 600.0, Align::Left), area, &c.white(QUIET)?)
             }
             Item::Hint(text) => {
-                let how = c.text.fit(text, style(12.5, 480.0, Align::Left), W - INSET * 2.0)?;
-                c.text.draw(c.dc, text, how, (X + INSET, y + 9.0, W - INSET * 2.0, 18.0), &c.white(QUIET)?)
+                c.text.wrap(
+                    c.dc,
+                    text,
+                    style(12.5, 480.0, Align::Left),
+                    (X + INSET, y + 8.0, W - INSET * 2.0, h - 16.0),
+                    &c.white(QUIET)?,
+                )
             }
             Item::Path(page) => {
                 let s = &SECTIONS[section(*page)];
@@ -244,7 +253,7 @@ impl Settings {
             Item::Preview(theme) => self.draw_preview(ui, c, theme, y),
             Item::RenameField { target, name } => self.draw_rename_field(c, target, name, y),
             Item::Input { label, note, value, hint, secret, target } => {
-                let all = buttons(item, y);
+                let all = buttons_with_height(item, y, h);
                 let field = all[0].0;
                 self.label(c, label, note, y, h, field.0 - X - INSET * 2.0, white, 1.0)?;
                 let typed = self.rename_edit.as_ref().filter(|(t, _)| t == target).map(|(_, s)| s.as_str());
@@ -285,7 +294,7 @@ impl Settings {
                 Ok(())
             }
             Item::Link { label, note, good, button } => {
-                let (area, _) = buttons(item, y).remove(0);
+                let (area, _) = buttons_with_height(item, y, h).remove(0);
                 let mut x = X + INSET;
                 if let Some(good) = good {
                     let (tint, glyph, ink) = if *good { (GREEN, &icons::CHECK, white) } else { (AMBER, &icons::ALERT, (0.0, 0.0, 0.0)) };
@@ -295,7 +304,7 @@ impl Settings {
                 }
                 let w = area.0 - x - 12.0;
                 c.text.draw(c.dc, label, style(15.0, 620.0, Align::Left), (x, middle - 22.0, w, 22.0), &c.white(1.0)?)?;
-                c.text.draw(c.dc, note, style(13.0, 480.0, Align::Left), (x, middle, w, 20.0), &c.white(0.65)?)?;
+                c.text.wrap(c.dc, note, style(13.0, 480.0, Align::Left), (x, middle, w, (h - 48.0).max(20.0)), &c.white(0.65)?)?;
                 self.draw_button(c, button, area, 13.5)
             }
             Item::Plugin(p) => self.draw_plugin(ui, c, p, buttons(item, y), y),

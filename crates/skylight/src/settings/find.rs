@@ -15,7 +15,6 @@ const WORDS: &[(&str, &str)] = &[
     ("Show over fullscreen apps", "game video movie"),
     ("Hide when nothing is active", "disappear empty idle"),
     ("Animations", "motion speed effects smooth"),
-    ("Hover before opening", "hover delay wait debounce island"),
     ("Stretch when pulled", "rubber bounce elastic"),
     ("Memory use", "ram"),
     ("Bluetooth devices", "airpods earphones headset mouse controller gamepad speaker connect"),

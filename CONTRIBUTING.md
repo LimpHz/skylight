@@ -12,6 +12,12 @@ The README lists what you need under "Build". Then:
 
 Both run on Windows, macOS and Linux for every pull request. If you can only try one system, say which.
 
+To run the same checks before each commit, enable the repository hook once:
+
+    git config core.hooksPath .githooks
+
+The hook runs both commands above. It checks only the system you commit from; CI still checks all three.
+
 Quit an installed island before you start your own build, as only one runs at a time. Like the
 installed one, your build asks before connecting to new AI tools and updates entries in the
 settings files of tools already connected.

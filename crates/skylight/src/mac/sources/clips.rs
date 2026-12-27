@@ -105,7 +105,10 @@ mod tests {
 
     #[test]
     fn what_is_put_there_is_found_again_unless_it_is_secret() {
-        let board = Board::unique();
+        let Some(board) = Board::unique() else {
+            eprintln!("skipped: macOS pasteboard service is unavailable");
+            return;
+        };
         put_on(&board, &What::Text("one\n\u{1794}".into()));
         assert_eq!(take(&board), Some(Found::Text("one\n\u{1794}".into())));
         for mark in SECRET.into_iter().chain(FILES) {

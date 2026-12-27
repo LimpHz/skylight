@@ -226,7 +226,7 @@ pub struct Config {
     /// play or pause, what was copied.
     pub shortcuts: bool,
     pub keys: [String; 4],
-    /// Interface language: English until another is picked; `system` follows the desktop.
+    /// Interface language: follows the operating system by default.
     pub lang: Lang,
     /// Installed font family to use instead of the bundled one.
     pub font: Option<String>,
@@ -1622,7 +1622,7 @@ mod tests {
     #[test]
     fn a_half_written_language_keeps_the_current_one() {
         // English until another is picked, but a file that follows the desktop still does.
-        assert_eq!(Config::default().lang, Lang::Code("en"));
+        assert_eq!(Config::default().lang, Lang::System);
         assert_eq!(Config::update("language = system\n", &Config::default()).unwrap().lang, Lang::System);
         let current = Config { lang: Lang::Code("zh-CN"), ..Config::default() };
         assert!(Config::update("language = chi\n", &current).is_none());

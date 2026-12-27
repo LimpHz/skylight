@@ -1,0 +1,17 @@
+# US English spelling and regional formatting.
+code = en-US
+name = English (United States)
+menu_name = English (United States)
+locales = en-us
+text_locale = en-us
+time_locale = en-us
+date_order = month-day
+
+[strings]
+Bow and pattern in the outline colour = Bow and pattern in the outline color
+Colour = Color
+Colour strength = Color strength
+Colours = Colors
+Solid colour = Solid color
+With any theme. Takes the colour of the outline = With any theme. Takes the color of the outline
+With any theme. The inside turns pearly on a light colour = With any theme. The inside turns pearly on a light color

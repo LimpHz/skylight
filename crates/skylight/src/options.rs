@@ -769,7 +769,7 @@ impl App {
                 let langs = Lang::all();
                 items.push(Item::List {
                     label: tr("Language").into(),
-                    options: langs.iter().map(|l| l.label().into()).collect(),
+                    options: langs.iter().map(|l| l.label()).collect(),
                     at: langs.iter().position(|l| *l == c.lang), what: Which::Language,
                 });
                 items.push(Item::Choice {

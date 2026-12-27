@@ -107,9 +107,18 @@ by plain `[strings]` entries.
 
 ## 5. Notes and limitations
 
-- Skylight starts in English by default (`Lang::default() = Lang::Code("en")`),
-  while **System** remains available in the Settings dropdown and via
-  `language = system` in `settings.txt`.
+- Skylight follows the operating system's preferred language by default
+  (`Lang::System`). On Windows and macOS it uses the first supported preferred
+  UI language; on Linux it checks `LC_ALL`, then `LANGUAGE`, `LC_MESSAGES`, and
+  `LANG`. If none match a supported locale, it falls back to English. **System**
+  is available in the Settings dropdown and via `language = system` in `settings.txt`.
+- The base `en` catalog is the fallback for untranslated strings, not a
+  separate Settings choice. Existing `language = english` / `language = en`
+  settings remain readable for compatibility.
+- English variants can add only their regional overrides: `en-US` and `en-GB`
+  use the base English strings for everything they do not override. Their more
+  specific locale prefixes take precedence over `en`, so **System** selects US
+  or UK English for `en-US` or `en-GB` desktop locales.
 - The coverage report scans literal `tr("...")` / `tr_ctx("...", "...")` calls
   plus the known dynamic string tables (`theme::PRESETS`, settings tabs, fonts,
   platform startup/animation labels, power modes, plugin errors, and

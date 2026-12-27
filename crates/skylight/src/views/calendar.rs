@@ -413,7 +413,7 @@ mod tests {
 
     #[test]
     fn every_language_names_the_months() {
-        for lang in i18n::LANGUAGES.iter().filter(|l| l.code != "en") {
+        for lang in i18n::LANGUAGES.iter().filter(|l| !l.code.starts_with("en")) {
             for word in MONTHS.into_iter().chain(["{month} {year}", "Today", "Calendar"]) {
                 assert!(lang.lookup(word).is_some(), "{}: {word}", lang.code);
             }

@@ -1,0 +1,8 @@
+# UK English spelling and regional formatting.
+code = en-GB
+name = English (United Kingdom)
+menu_name = English (United Kingdom)
+locales = en-gb
+text_locale = en-gb
+time_locale = en-gb
+date_order = day-month

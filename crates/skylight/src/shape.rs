@@ -146,7 +146,7 @@ fn inset(theme: &Theme) -> f32 {
 /// one, and the two others. None stays square.
 fn cuts(corner: Corner) -> Option<(Option<String>, Option<String>)> {
     let cut = || Some(format!("{ROUND} * {CUT}"));
-    let hex = || Some("Min((b.Size.Y - p.up) / 2, b.Size.X / 2)".to_owned());
+    let hex = || Some(format!("Min({ROUND}, b.Size.X / 2)"));
     match corner {
         Corner::Round => None,
         Corner::Cut => Some((cut(), cut())),

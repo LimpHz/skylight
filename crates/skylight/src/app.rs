@@ -11,6 +11,7 @@ use crate::sources::levels::Levels;
 use crate::sources::voice::Trouble;
 use crate::sources::{self, ai, behind, github, lyrics, media, memory, notices, plugins, power, store, Event, Pane};
 use crate::render::icons;
+use crate::theme::Corner;
 use crate::ui::{Layer, Ui};
 use crate::views::parts::icon;
 use crate::views::ai::Ai;
@@ -1078,7 +1079,12 @@ impl App {
         // Under the camera the closed bar keeps the pill's round, though the
         // body is taller. Beside it, the corners are like the camera's.
         let round = if beside { NOTCH_ROUND } else { PILL / 2.0 };
-        self.main.tighten(&self.ui, self.camera.filter(|_| !open).map(|_| round))?;
+        let round = if !open && self.config.theme.corner == Corner::Hex {
+            Some(NOTCH_ROUND)
+        } else {
+            self.camera.filter(|_| !open).map(|_| round)
+        };
+        self.main.tighten(&self.ui, round)?;
         // Opening never makes it narrower, or its ends would slip away from
         // under the pointer.
         let brief = view == View::Expanded(Kind::Status);
@@ -1108,10 +1114,16 @@ impl App {
             }
         }
         let grow = if self.hover && !open { 6.0 } else { 0.0 };
-        let drawn = if size.1 > 0.0 { (wide + grow, size.1 + grow / 2.0) } else { size };
-        if size.1 + SPARE > self.windows.room {
-            self.make_room(size.1 + SPARE)?;
-        } else if size.1 != self.drawn.2 && self.windows.room > CANVAS.1 {
+        let hex_bottom_pad = if open && self.config.theme.corner == Corner::Hex {
+            self.config.theme.round as f32
+        } else {
+            0.0
+        };
+        let height = size.1 + hex_bottom_pad;
+        let drawn = if size.1 > 0.0 { (wide + grow, height + grow / 2.0) } else { size };
+        if height + SPARE > self.windows.room {
+            self.make_room(height + SPARE)?;
+        } else if height != self.drawn.2 && self.windows.room > CANVAS.1 {
             self.start(Timer::Trim, Duration::from_secs(3));
         }
         // Against a camera it is black, whatever the theme is made of.
@@ -1170,7 +1182,7 @@ impl App {
             self.perch = Some(own);
         }
         let end = from + wide + if out { ears + GAP + long } else { 0.0 };
-        self.drawn = (from, end, size.1);
+        self.drawn = (from, end, height);
         self.area = if open && self.hover { cover(old, self.drawn) } else { self.drawn };
         self.watch();
         #[cfg(target_os = "macos")]

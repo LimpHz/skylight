@@ -91,6 +91,7 @@ pub enum Slide {
     Visits,
     Work,
     Rest,
+    HoverDelay,
     /// The glass of the settings window.
     Black,
     /// A setting of the plugin on show, by the `mark` of its id. Its place in the

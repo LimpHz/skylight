@@ -617,6 +617,13 @@ impl App {
                     label: tr("Animations").into(), note: note.into(), options: words([tr(LIKE_SYSTEM), tr("On"), tr("Off")]),
                     at: MOTIONS.iter().position(|m| *m == c.motion), what: Which::Animations,
                 });
+                items.push(slide(
+                    tr("Hover before opening"),
+                    "",
+                    (0, crate::config::HOVER_DELAY_MAX),
+                    c.hover_delay,
+                    Slide::HoverDelay,
+                ));
                 items.push(Item::Choice {
                     label: tr("One swipe moves").into(), note: tr("Several goes further with a long or strong swipe").into(),
                     options: words([tr("One card"), tr("Several")]), at: Some(!c.single as usize), what: Which::Swipe,
@@ -1423,6 +1430,7 @@ impl App {
                     Slide::Visits => c.visit_minutes = to,
                     Slide::Work => c.focus = to,
                     Slide::Rest => c.rest = to,
+                    Slide::HoverDelay => c.hover_delay = to,
                     Slide::Plugin(_) => {}
                     Slide::Black => {
                         c.settings_black = to;
@@ -2496,7 +2504,7 @@ fn apply_custom_slide(draft: &mut CustomTheme, shades: &mut [(f32, f32, f32); 2]
             };
             draft.line = from_hsv(shade.0, shade.1, shade.2);
         }
-        Slide::CoverTintStrength | Slide::Low | Slide::Work | Slide::Rest | Slide::Visits | Slide::Black | Slide::Plugin(_) => {}
+        Slide::CoverTintStrength | Slide::Low | Slide::Work | Slide::Rest | Slide::Visits | Slide::HoverDelay | Slide::Black | Slide::Plugin(_) => {}
     }
 }
 

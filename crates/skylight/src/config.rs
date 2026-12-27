@@ -18,6 +18,8 @@ use std::{
 
 const SETTLE: Duration = Duration::from_millis(100);
 const MAX_SETTLE: Duration = Duration::from_millis(500);
+pub const HOVER_DELAY_STEP_MS: u32 = 40;
+pub const HOVER_DELAY_MAX: u32 = 20;
 
 #[derive(Default)]
 struct SaveState {
@@ -143,6 +145,8 @@ pub struct Config {
     /// Alerts show even while it is out of the way.
     pub alerts: bool,
     pub motion: Motion,
+    /// Hover delay setting from 0 to 20, each step adding 40 milliseconds.
+    pub hover_delay: u32,
     /// Bend and stretch when pulled, and lean towards the pointer.
     pub stretchy: bool,
     /// One swipe moves one card, however strong it is.
@@ -321,7 +325,7 @@ impl Default for Config {
         Self { theme: Theme::default(), active_custom: None, cover_colours: false, cover_tint: false, cover_tint_strength: crate::theme::COVER_TINT_DEFAULT, notch: false, notch_split: false, split_long: false, settings_black: 100, fullscreen: false,
             // A Mac keeps the island below the camera or the menu bar, where an
             // app window is nearly always under it.
-            hide: if cfg!(target_os = "macos") { Hide::Off } else { Hide::Apps }, edge: true, alerts: true, motion: Motion::Windows, stretchy: true, single: true, power: true, devices: true,
+            hide: if cfg!(target_os = "macos") { Hide::Off } else { Hide::Apps }, edge: true, alerts: true, motion: Motion::Windows, hover_delay: 3, stretchy: true, single: true, power: true, devices: true,
             // A Mac shows Caps Lock where the user types, and the rest well enough.
             locks: !cfg!(target_os = "macos"), mics: true, layouts: !cfg!(target_os = "macos"), levels: !cfg!(target_os = "macos"), low: 20, memory: Memory::Open, pet: None, pet_names: vec![], visits: true, visit_minutes: 45, visit_done: false, visit_notice: false,
             hide_when_idle: false, wide: true, lyrics: true, lyrics_beside: false, replies: true, steps: true, step_files: true, private: false, updates: true, calls: true, numbers: true, offered: false, hooked: true, logged: true, agent: true, commands: false, plugged: true, cursor: true, cursor_commands: false, grok: true, grok_commands: false, usage: true, startup: true, focus: 25, rest: 5, quiet_break: false, focus_card: true, todo_card: false, calendar_card: true, todo_beside: true, clip_card: false, clip_save: false, shelf: true, shelf_copies: false, shelf_icons: true, shelf_phone: false, phone_folder: String::new(), launcher_card: true, launcher_pins: vec![], plugin_news: true, plugin_auto: false, plugin_pins: vec![], plugin_last: String::new(), bar_icon: String::new(), bar_ai: true, bar_date: false, bar_clock: false, bar_battery: false, bar_tasks: false, shortcuts: true,
@@ -621,6 +625,11 @@ impl Config {
                         _ => Motion::Windows,
                     }
                 }
+                "hover_delay" => c.hover_delay = number(c.hover_delay).min(HOVER_DELAY_MAX),
+                "hover_delay_ms" => {
+                    let delay = number(c.hover_delay * HOVER_DELAY_STEP_MS).min(HOVER_DELAY_MAX * HOVER_DELAY_STEP_MS);
+                    c.hover_delay = (delay + HOVER_DELAY_STEP_MS / 2) / HOVER_DELAY_STEP_MS;
+                }
                 "power_alerts" => c.power = on,
                 "bluetooth_alerts" => c.devices = on,
                 "lock_key_alerts" => c.locks = on,
@@ -814,6 +823,8 @@ impl Config {
              alerts_while_hidden = {}\n\
              # windows (like the system), on or off.\n\
              animations = {}\n\
+             # Hover delay setting from 0 to 20, each step adding 40 milliseconds.\n\
+             hover_delay = {}\n\
              # Bend when pulled and lean towards the pointer.\n\
              stretchy = {}\n\
              # One swipe moves one card, or several if it is long or strong.\n\
@@ -863,7 +874,7 @@ impl Config {
                 Motion::On => "on",
                 Motion::Off => "off",
             },
-            yes(self.stretchy), yes(self.single), yes(self.power), self.low, yes(self.devices), yes(self.locks), yes(self.mics), yes(self.layouts), yes(self.levels),
+            self.hover_delay, yes(self.stretchy), yes(self.single), yes(self.power), self.low, yes(self.devices), yes(self.locks), yes(self.mics), yes(self.layouts), yes(self.levels),
             match self.memory {
                 Memory::Off => "off",
                 Memory::Open => "open",
@@ -1457,8 +1468,9 @@ fn valid_value(key: &str, value: &str) -> bool {
         "theme_kit" => value.is_empty() || Kit::ALL.into_iter().any(|kit| kit_name(kit) == value),
         "auto_hide" => matches!(value, "off" | "apps" | "always"),
         "animations" => matches!(value, "windows" | "on" | "off"),
-        "low_battery" | "settings_black" | "pet_minutes" | "focus_minutes" | "break_minutes" => value.parse::<u32>().is_ok(),
+        "low_battery" | "settings_black" | "pet_minutes" | "focus_minutes" | "break_minutes" | "hover_delay_ms" => value.parse::<u32>().is_ok(),
         "cover_tint_strength" => value.trim().parse::<i64>().is_ok(),
+        "hover_delay" => value.parse::<u32>().is_ok_and(|setting| setting <= HOVER_DELAY_MAX),
         "memory" => matches!(value, "off" | "open" | "bar"),
         "pet" => matches!(value, "no" | "off") || Animal::named(value).is_some(),
         "language" => crate::i18n::valid_code(value),
@@ -1534,6 +1546,7 @@ mod tests {
             edge: false,
             alerts: false,
             motion: Motion::On,
+            hover_delay: 11,
             power: false,
             devices: false,
             locks: cfg!(target_os = "macos"),
@@ -1729,6 +1742,22 @@ mod tests {
         assert!(!Config::default().visit_done && !Config::default().visit_notice);
         assert!(valid_value("pet_minutes", "20") && !valid_value("pet_minutes", "often"));
         assert!(valid_value("pet_visits", "no") && !valid_value("pet_visits", "often"));
+    }
+
+    #[test]
+    fn hover_delay_defaults_parses_and_stays_in_range() {
+        assert_eq!(Config::default().hover_delay, 3);
+        assert_eq!(Config::parse("hover_delay = 15").hover_delay, 15);
+        assert_eq!(Config::parse("hover_delay = 21").hover_delay, 3);
+        assert_eq!(Config::parse("hover_delay_ms = 350").hover_delay, 9);
+        assert_eq!(Config::parse("hover_delay_ms = 1500").hover_delay, 20);
+        assert_eq!(Config::parse("hover_delay_ms = invalid").hover_delay, 3);
+        for step in 0..=20 {
+            assert_eq!(Config::parse(&format!("hover_delay = {step}")).hover_delay, step);
+        }
+        assert!(valid_value("hover_delay", "0"));
+        assert!(!valid_value("hover_delay", "21"));
+        assert!(!valid_value("hover_delay", "quick"));
     }
 
     #[test]

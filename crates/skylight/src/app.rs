@@ -5,12 +5,13 @@ use crate::guide::{self, Stage};
 use crate::island::pet::{Errand, Mind, Why};
 use crate::island::pull::{self, Bend, Pull, Step};
 use crate::island::state::{Edge, Kind, State, View};
+use crate::render::icons;
+use crate::render::text::{style, Align};
 use crate::settings::Settings;
 use crate::shape::Shape;
 use crate::sources::levels::Levels;
 use crate::sources::voice::Trouble;
 use crate::sources::{self, ai, behind, github, lyrics, media, memory, notices, plugins, power, store, Event, Pane};
-use crate::render::icons;
 use crate::ui::{Layer, Ui};
 use crate::views::parts::icon;
 use crate::views::ai::Ai;
@@ -104,6 +105,9 @@ const WING_ALONE: f32 = 44.0;
 const WING: f32 = 72.0;
 /// Air above and below the line between its two sides.
 const SEAM_GAP: f32 = 14.0;
+const SWIPE_HINT_TOP: f32 = 20.0;
+const SWIPE_HINT_HEIGHT: f32 = 14.0;
+const SWIPE_HINT_GAP: f32 = 4.0;
 /// Corners of a bar beside a camera, like the camera's own.
 const NOTCH_ROUND: f32 = 12.0;
 /// Enough when nothing waits on the answer.
@@ -273,6 +277,10 @@ pub struct App {
     /// Line between the two sides of a card, and how long it was drawn.
     seam: Layer,
     ruled: f32,
+    swipe_hint: Layer,
+    swipe_hint_added: bool,
+    swipe_hint_width: f32,
+    swipe_hint_press: Option<bool>,
     geared: bool,
     /// The pointer is on it.
     lit: bool,
@@ -552,6 +560,35 @@ fn font(config: &Config) -> Option<&str> {
     rounded.or(config.font.as_deref())
 }
 
+fn swipe_name(kind: Kind) -> &'static str {
+    match kind {
+        Kind::Music => "Music",
+        Kind::Ai => "AI",
+        Kind::Notice => "Notification",
+        Kind::Status => "Status",
+        Kind::Call => "Call",
+        Kind::Run => "Build",
+        Kind::Connect => "Connect",
+        Kind::Focus => "Focus",
+        Kind::Todo => "To-do",
+        Kind::Calendar => "Calendar",
+        Kind::Clips => "Clipboard",
+        Kind::Memory => "Memory",
+        Kind::Plugin => "Plugin",
+        Kind::Update => "Update",
+        Kind::Pet => "Pet",
+        Kind::Reminder => "Reminder",
+        Kind::Menu => "Settings",
+    }
+}
+
+fn swipe_hint_direction(x: f32, y: f32, width: f32) -> Option<bool> {
+    if width <= 0.0 || !(0.0..=width).contains(&x) || !(0.0..=SWIPE_HINT_HEIGHT).contains(&y) {
+        return None;
+    }
+    Some(x >= width / 2.0)
+}
+
 impl App {
     fn new() -> Result<Self> {
         let mut config = Config::load();
@@ -590,6 +627,7 @@ impl App {
         bubble.pinned.Children()?.InsertAtTop(&gear.visual)?;
         let seam = ui.layer((1.0, 1.0), |_| Ok(()))?;
         main.content.Children()?.InsertAtTop(&seam.visual)?;
+        let swipe_hint = ui.layer((EXPANDED_WIDTH, SWIPE_HINT_HEIGHT), |_| Ok(()))?;
         let extras = Extras::new(&ui, &main)?;
         let extras_right = Extras::new(&ui, &main)?;
         Ok(Self {
@@ -661,6 +699,10 @@ impl App {
             gear,
             seam,
             ruled: 0.0,
+            swipe_hint,
+            swipe_hint_added: false,
+            swipe_hint_width: 0.0,
+            swipe_hint_press: None,
             geared: false,
             lit: false,
             config_watch: None,
@@ -955,6 +997,14 @@ impl App {
         self.camera.map_or(0.0, |c| c.height)
     }
 
+    fn swipe_hint_padding(&self) -> f32 {
+        if self.config.swipe_hints && self.state.wanted() && self.state.swipe_targets().0.is_some() {
+            SWIPE_HINT_TOP + SWIPE_HINT_HEIGHT + SWIPE_HINT_GAP
+        } else {
+            0.0
+        }
+    }
+
     /// Brings the screen in line with the state.
     fn refresh(&mut self) -> Result<()> {
         self.camera = self.windows.camera();
@@ -1069,8 +1119,10 @@ impl App {
         // Split and closed, everything is in the row of the camera. Else it is
         // below it, as is a line of text, which cannot be split.
         let beside = split && !open && !telling;
+        let hint_pad = if open { self.swipe_hint_padding() } else { 0.0 };
         let lift = if beside { (row(below) - PILL) / 2.0 } else { below };
-        self.main.lower(&self.ui, lift)?;
+        // Move card content below the hints; their own layer offsets back to the top.
+        self.main.lower(&self.ui, lift + hint_pad)?;
         // The views stay in the middle of what the pet leaves them.
         self.main.shift(&self.ui, if split && !telling { 0.0 } else { -den / 2.0 })?;
         self.bubble.hang(&self.ui, if beside { 0.0 } else { below })?;
@@ -1108,10 +1160,11 @@ impl App {
             }
         }
         let grow = if self.hover && !open { 6.0 } else { 0.0 };
-        let drawn = if size.1 > 0.0 { (wide + grow, size.1 + grow / 2.0) } else { size };
-        if size.1 + SPARE > self.windows.room {
-            self.make_room(size.1 + SPARE)?;
-        } else if size.1 != self.drawn.2 && self.windows.room > CANVAS.1 {
+        let height = size.1 + hint_pad;
+        let drawn = if size.1 > 0.0 { (wide + grow, height + grow / 2.0) } else { size };
+        if height + SPARE > self.windows.room {
+            self.make_room(height + SPARE)?;
+        } else if height != self.drawn.2 && self.windows.room > CANVAS.1 {
             self.start(Timer::Trim, Duration::from_secs(3));
         }
         // Against a camera it is black, whatever the theme is made of.
@@ -1151,6 +1204,7 @@ impl App {
 
         // Glass would show what waits behind the main pill.
         self.bubble.appear(&self.ui, out)?;
+        self.draw_swipe_hint(open, start, wide)?;
         #[cfg(windows)]
         self.polish(false)?;
 
@@ -1170,7 +1224,7 @@ impl App {
             self.perch = Some(own);
         }
         let end = from + wide + if out { ears + GAP + long } else { 0.0 };
-        self.drawn = (from, end, size.1);
+        self.drawn = (from, end, height);
         self.area = if open && self.hover { cover(old, self.drawn) } else { self.drawn };
         self.watch();
         #[cfg(target_os = "macos")]
@@ -2417,7 +2471,7 @@ impl App {
     fn offer(&mut self, what: Pointer, x: f32, y: f32) -> Result<bool> {
         let View::Expanded(kind) = self.state.view() else { return Ok(false) };
         let from = self.inset(kind);
-        let (x, y) = (x - from, y - self.below());
+        let (x, y) = (x - from, y - self.below() - self.swipe_hint_padding());
         let view = self.views.get(kind);
         let used = view.map_or(Ok(false), |a| a.pointer(&self.ui, what, x, y))?;
         if what != Pointer::Up {
@@ -2437,9 +2491,17 @@ impl App {
         Ok(used)
     }
 
+    fn swipe_hint_under(&self, x: f32, y: f32) -> Option<bool> {
+        if !self.config.swipe_hints || !self.state.wanted() {
+            return None;
+        }
+        swipe_hint_direction(x, y - self.below() - SWIPE_HINT_TOP, self.swipe_hint_width)
+    }
+
     fn down(&mut self, x: f32, y: f32) -> Result<()> {
         // Nothing can be dragged still when the button goes down.
         self.dragging = false;
+        self.swipe_hint_press = None;
         self.pressed = true;
         self.pull = Pull::default();
         if !matches!(self.state.view(), View::Expanded(_)) {
@@ -2456,6 +2518,12 @@ impl App {
         }
         if !self.on_island(x, y) {
             self.spent = true;
+            return Ok(());
+        }
+        if let Some(forward) = self.swipe_hint_under(x, y) {
+            self.swipe_hint_press = Some(forward);
+            self.spent = true;
+            self.press = None;
             return Ok(());
         }
         // With two sides, the one pressed is in use from now on.
@@ -2483,6 +2551,9 @@ impl App {
 
     fn moved(&mut self, x: f32, y: f32) -> Result<()> {
         if self.dragging {
+            return Ok(());
+        }
+        if self.swipe_hint_press.is_some() {
             return Ok(());
         }
         if let (Some(from), Some(at)) = (self.press, os::pointer()) {
@@ -2546,6 +2617,38 @@ impl App {
             }
         }
         Ok(())
+    }
+
+    fn draw_swipe_hint(&mut self, open: bool, start: f32, wide: f32) -> Result<()> {
+        let (left, right) = if open && self.config.swipe_hints && self.state.wanted() {
+            self.state.swipe_targets()
+        } else {
+            (None, None)
+        };
+        let (Some(left), Some(right)) = (left, right) else {
+            if self.swipe_hint_added {
+                self.main.content.Children()?.Remove(&self.swipe_hint.visual)?;
+                self.swipe_hint_added = false;
+            }
+            self.swipe_hint_width = 0.0;
+            return Ok(());
+        };
+        let left = format!("< {}", crate::i18n::tr(swipe_name(left)));
+        let right = format!("{} >", crate::i18n::tr(swipe_name(right)));
+        let pad = self.swipe_hint_padding();
+        self.swipe_hint.resize(&self.ui, (wide, SWIPE_HINT_HEIGHT))?;
+        self.swipe_hint.visual.SetOffset(self.ui.v3((start, SWIPE_HINT_TOP - pad)))?;
+        self.swipe_hint.redraw(&self.ui, |c| {
+            c.text.draw(c.dc, &left, style(11.0, 550.0, Align::Left), (8.0, 0.0, wide / 2.0 - 12.0, SWIPE_HINT_HEIGHT), &c.white(0.55)?)?;
+            c.text.draw(c.dc, &right, style(11.0, 550.0, Align::Right), (wide / 2.0, 0.0, wide / 2.0 - 8.0, SWIPE_HINT_HEIGHT), &c.white(0.55)?)
+        })?;
+        if self.swipe_hint_added {
+            self.main.content.Children()?.Remove(&self.swipe_hint.visual)?;
+        }
+        self.main.content.Children()?.InsertAtTop(&self.swipe_hint.visual)?;
+        self.swipe_hint_added = true;
+        self.swipe_hint_width = wide;
+        self.swipe_hint.show(&self.ui, true)
     }
 
     fn stretchy(&self) -> bool {
@@ -2664,12 +2767,26 @@ impl App {
             return Ok(());
         }
         let asked = self.views.ai.as_ref().is_some_and(Ai::has_asks);
-        self.offer(Pointer::Up, x, y)?;
+        let hint_press = self.swipe_hint_press.take();
+        if hint_press.is_none() {
+            self.offer(Pointer::Up, x, y)?;
+        }
         // Of whichever view, as another one may be on show by now.
         for kind in [Kind::Music, Kind::Ai, Kind::Focus, Kind::Todo, Kind::Calendar, Kind::Clips, Kind::Call, Kind::Plugin] {
             if let Some(bead) = self.views.get(kind).and_then(|a| a.bead()) {
                 bead.let_go(&self.ui)?;
             }
+        }
+        if let Some(forward) = hint_press {
+            self.pressed = false;
+            self.spent = true;
+            self.press = None;
+            if self.swipe_hint_under(x, y) == Some(forward) {
+                self.state.swipe(forward);
+                self.refresh()?;
+                self.main.enter(&self.ui, if forward { 1.0 } else { -1.0 })?;
+            }
+            return self.relax(0.0);
         }
         let tapped = self.pressed && !self.spent;
         self.pressed = false;
@@ -3136,6 +3253,14 @@ mod tests {
     }
 
     use super::*;
+
+    #[test]
+    fn swipe_hint_halves_choose_their_direction_and_ignore_outside_points() {
+        assert_eq!(swipe_hint_direction(40.0, 7.0, 460.0), Some(false));
+        assert_eq!(swipe_hint_direction(420.0, 7.0, 460.0), Some(true));
+        assert_eq!(swipe_hint_direction(40.0, SWIPE_HINT_HEIGHT + 1.0, 460.0), None);
+        assert_eq!(swipe_hint_direction(-1.0, 7.0, 460.0), None);
+    }
 
     #[test]
     fn the_lyrics_beside_the_player_fit_the_canvas() {

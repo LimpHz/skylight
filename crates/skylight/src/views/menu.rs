@@ -41,6 +41,7 @@ pub enum Page {
     Todo,
     Calendar,
     Clips,
+    CardGeneral,
     Plugins,
     /// The settings of one of them.
     Plugin,
@@ -222,6 +223,8 @@ pub enum Pick {
     StepFiles,
     /// AI usage in the bar.
     Usage,
+    /// Show or hide labels for the adjacent cards above the island.
+    SwipeHints,
     Numbers,
     #[cfg_attr(not(windows), allow(dead_code))]
     Private,

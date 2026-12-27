@@ -131,7 +131,7 @@ impl State {
     /// Whether the wide bar has music on it, and whether it has the AI tools.
     pub fn sides(&self) -> (bool, bool) {
         let on = |k| self.shown(&self.live).any(|l| l == k) || (!self.quiet && self.shown(&self.ready).any(|r| r == k));
-        (on(Kind::Music), on(Kind::Ai))
+        (self.is_live(Kind::Music), on(Kind::Ai))
     }
 
     fn main(&self) -> Option<Kind> {
@@ -608,6 +608,40 @@ mod tests {
         assert_eq!(s.view(), View::Idle);
         s.set_live(Ai, true);
         assert_eq!(s.view(), View::Bar { music: false, ai: true, bubble: None });
+    }
+
+    #[test]
+    fn music_is_hidden_without_a_selected_track_but_stays_swipeable() {
+        let mut s = State::default();
+        s.wide = true;
+        s.set_ready(Music, true);
+        s.set_ready(Focus, true);
+        assert_eq!(s.sides(), (false, false));
+        assert_eq!(s.view(), View::Idle);
+        s.open(Focus);
+        assert!(s.can_swipe());
+        s.swipe(false);
+        assert_eq!(s.view(), View::Expanded(Music));
+
+        s.close();
+        s.set_live(Music, true);
+        assert_eq!(s.sides(), (true, false));
+    }
+
+    #[test]
+    fn ready_music_is_hidden_in_island_mode_until_a_track_is_selected() {
+        let mut s = State::default();
+        s.set_ready(Music, true);
+        s.set_live(Focus, true);
+        assert_eq!(s.view(), View::Compact { main: Focus, bubble: None });
+        s.expand(None);
+        assert!(s.can_swipe());
+        s.swipe(true);
+        assert_eq!(s.view(), View::Expanded(Music));
+        s.close();
+        assert_eq!(s.view(), View::Compact { main: Focus, bubble: None });
+        s.set_live(Music, true);
+        assert_eq!(s.view(), View::Compact { main: Music, bubble: Some(Focus) });
     }
 
     #[test]

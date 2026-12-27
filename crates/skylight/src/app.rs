@@ -389,6 +389,8 @@ fn with<R>(f: impl FnOnce(&mut App) -> R) -> Option<R> {
 pub fn run() -> Result<()> {
     APP.set(Some(App::new()?));
     with(|a| {
+        a.views.music = Some(Music::new(&a.ui, &a.main, &a.bubble, media::Track::empty(), a.player.clone())?);
+        a.state.set_ready(Kind::Music, true);
         match Config::watch() {
             Ok(watch) => {
                 a.config_watch = Some(watch);
@@ -2323,11 +2325,21 @@ impl App {
             }
         }
         let track = track.filter(|t| !t.title.is_empty());
-        // Paused players stay reachable by hovering.
-        self.state.set_ready(Kind::Music, track.is_some());
+        self.state.set_ready(Kind::Music, true);
+        self.state.set_live(Kind::Music, track.is_some());
         self.mind.play(track.as_ref().is_some_and(|t| t.playing), Instant::now());
         let Some(track) = track else {
-            self.state.set_live(Kind::Music, false);
+            self.stop(Timer::Rest);
+            if self.views.music.is_none() {
+                self.views.music = Some(Music::new(&self.ui, &self.main, &self.bubble, media::Track::empty(), self.player.clone())?);
+                self.shown = None;
+            }
+            if let Some(m) = &mut self.views.music {
+                if !m.track().title.is_empty() {
+                    m.update(&self.ui, media::Track::empty())?;
+                }
+                m.set_players(&self.ui, players)?;
+            }
             return self.refresh();
         };
         let (playing, key, public) = (track.playing, lyrics_key(&track), track.public);
@@ -2353,7 +2365,6 @@ impl App {
         if playing {
             self.stop(Timer::Rest);
             self.rest(false);
-            self.state.set_live(Kind::Music, true);
         } else {
             self.start(Timer::Rest, REST);
         }
@@ -2771,7 +2782,6 @@ impl App {
             if self.state.view() == View::Expanded(Kind::Music) {
                 self.start(Timer::Rest, REST);
             } else {
-                self.state.set_live(Kind::Music, false);
                 self.rest(true);
                 self.refresh()?;
             }

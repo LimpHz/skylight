@@ -36,9 +36,9 @@ use crate::views::{left, Activity, Camera, Column, Form, Pointer, EXPANDED_WIDTH
 use crate::window::{self, Windows, CANVAS};
 use crate::{connect, launch};
 use std::cell::RefCell;
-use std::collections::VecDeque;
+use std::collections::{HashSet, VecDeque};
 use std::sync::mpsc::{Receiver, Sender};
-use std::sync::Arc;
+use std::sync::{Arc, OnceLock};
 use std::time::{Duration, Instant};
 use windows::core::Result;
 use windows::UI::Composition::{CompositionStretch, CompositionSurfaceBrush};
@@ -51,6 +51,39 @@ mod updates;
 #[cfg_attr(any(windows, target_os = "macos"), path = "windows/app.rs")]
 #[cfg_attr(target_os = "linux", path = "linux/app.rs")]
 mod os;
+
+pub(crate) fn font_families() -> &'static [(String, Option<String>)] {
+    static FAMILIES: OnceLock<Vec<(String, Option<String>)>> = OnceLock::new();
+    FAMILIES.get_or_init(|| {
+        let system = if cfg!(target_os = "macos") {
+            crate::config::MACOS_SYSTEM_FONT
+        } else if cfg!(windows) {
+            crate::config::WINDOWS_SYSTEM_FONT
+        } else {
+            crate::config::LINUX_SYSTEM_FONT
+        };
+        let mut names: Vec<_> = {
+            let mut db = fontdb::Database::new();
+            db.load_system_fonts();
+            db.faces().flat_map(|face| face.families.iter().map(|(name, _)| name.clone())).collect()
+        };
+        names.sort_by_key(|name| name.to_lowercase());
+        names.dedup_by(|a, b| a.eq_ignore_ascii_case(b));
+        let mut seen: HashSet<_> = names.iter().map(|name| name.to_lowercase()).collect();
+        seen.remove(&system.to_lowercase());
+        seen.remove("inter");
+        let mut choices = vec![
+            ("System-default".to_owned(), Some(system.to_owned())),
+            ("Inter".to_owned(), None),
+        ];
+        choices.extend(
+            names.into_iter()
+                .filter(|name| seen.remove(&name.to_lowercase()))
+                .map(|name| (name.clone(), Some(name))),
+        );
+        choices
+    })
+}
 
 /// Argument that lets a new process wait for the old one.
 pub const AGAIN: &str = "--again";
@@ -573,7 +606,8 @@ impl App {
         crate::theme::set_cute(config.theme.ribbon);
         crate::theme::set_angel(config.theme.angel);
         crate::theme::set_accent(config.theme.line);
-        let ui = Ui::new(compositor, windows.scale, moves(&config), font(&config))?;
+        let mut ui = Ui::new(compositor, windows.scale, moves(&config), font(&config))?;
+        ui.text.set_size_scale(config.font_size as f32 / 100.0);
         let (screen, picture) = (ui.c.CreateSurfaceBrush()?, ui.c.CreateSurfaceBrush()?);
         screen.SetStretch(CompositionStretch::Fill)?;
         picture.SetStretch(CompositionStretch::UniformToFill)?;

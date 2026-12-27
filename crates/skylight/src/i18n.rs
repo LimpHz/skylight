@@ -535,7 +535,8 @@ mod tests {
         for s in [
             "Inter", "Ubuntu", "Noto Sans", "Serif", "Mono",
             "Segoe UI", "Bahnschrift", "Georgia", "Consolas",
-            "Helvetica", "Avenir", "Menlo",
+            "System-default", "Helvetica", "Avenir", "Menlo",
+            "Font size",
             "Start when you sign in", "Start with Windows", "Start at login",
             "Like the system", "Like Windows", "Like macOS",
             "Animations are switched off in the system settings",

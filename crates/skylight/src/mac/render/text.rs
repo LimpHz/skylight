@@ -17,6 +17,7 @@ pub struct Text {
     bundled: Owned,
     khmer: Owned,
     fonts: RefCell<HashMap<Key, Owned>>,
+    size_scale: f32,
 }
 
 fn descriptor(bytes: &[u8]) -> Result<Owned> {
@@ -140,10 +141,17 @@ impl Text {
             bundled: descriptor(FONT)?,
             khmer: descriptor(KHMER)?,
             fonts: RefCell::default(),
+            size_scale: 1.0,
         })
     }
 
+    pub fn set_size_scale(&mut self, scale: f32) {
+        self.size_scale = scale;
+        self.fonts.get_mut().clear();
+    }
+
     fn font(&self, s: Style, clock: bool) -> Owned {
+        let s = Style { size: s.size * self.size_scale, ..s };
         let key = ((s.size * 100.0) as u32, s.weight as u32, clock);
         self.fonts.borrow_mut().entry(key).or_insert_with(|| self.make(s, clock)).clone()
     }

@@ -18,6 +18,9 @@ use std::{
 
 const SETTLE: Duration = Duration::from_millis(100);
 const MAX_SETTLE: Duration = Duration::from_millis(500);
+pub const MACOS_SYSTEM_FONT: &str = ".AppleSystemUIFont";
+pub const WINDOWS_SYSTEM_FONT: &str = "Segoe UI";
+pub const LINUX_SYSTEM_FONT: &str = "sans-serif";
 
 #[derive(Default)]
 struct SaveState {
@@ -230,6 +233,8 @@ pub struct Config {
     pub lang: Lang,
     /// Installed font family to use instead of the bundled one.
     pub font: Option<String>,
+    /// Text size as a percentage of the default.
+    pub font_size: u32,
     /// App id of the player that wins over others.
     pub favourite: Option<String>,
     /// Apps whose notifications may appear.
@@ -279,7 +284,16 @@ impl Default for Config {
             // app window is nearly always under it.
             hide: if cfg!(target_os = "macos") { Hide::Off } else { Hide::Apps }, edge: true, alerts: true, motion: Motion::Windows, stretchy: true, single: true, power: true, devices: true, low: 20, memory: Memory::Open, pet: None, pet_names: vec![], visits: true, visit_minutes: 45, visit_done: false, visit_notice: false,
             hide_when_idle: false, wide: true, lyrics: true, lyrics_beside: false, replies: true, steps: true, step_files: true, private: false, updates: true, calls: true, numbers: true, offered: false, hooked: true, logged: true, agent: true, commands: false, usage: true, startup: true, focus: 25, rest: 5, quiet_break: false, focus_card: true, todo_card: false, calendar_card: true, clip_card: false, clip_save: false, plugin_news: true, plugin_auto: false, bar_icon: String::new(), bar_ai: true, bar_date: false, bar_clock: false, bar_battery: false, bar_tasks: false, shortcuts: true,
-            keys: ["Ctrl+Alt+I", "Ctrl+Alt+M", "Ctrl+Alt+P", "Ctrl+Alt+H"].map(Into::into), lang: Lang::default(), font: None, favourite: None, notify: vec![], looks: vec![], discord_app: String::new(),
+            keys: ["Ctrl+Alt+I", "Ctrl+Alt+M", "Ctrl+Alt+P", "Ctrl+Alt+H"].map(Into::into), lang: Lang::default(),
+            font: Some((if cfg!(target_os = "macos") {
+                MACOS_SYSTEM_FONT
+            } else if cfg!(windows) {
+                WINDOWS_SYSTEM_FONT
+            } else {
+                LINUX_SYSTEM_FONT
+            }).into()),
+            font_size: 100,
+            favourite: None, notify: vec![], looks: vec![], discord_app: String::new(),
             github: false, github_checks: true, github_review_requests: true, github_reviews: true, github_merges: true }
     }
 }
@@ -630,6 +644,7 @@ impl Config {
                 "key_clipboard" => c.keys[3] = value.into(),
                 "language" => c.lang = Lang::from_code(value),
                 "font" => c.font = (!value.is_empty()).then(|| value.into()),
+                "font_size" => c.font_size = number(100).clamp(80, 140),
                 "favourite" => c.favourite = (!value.is_empty()).then(|| value.into()),
                 "device_looks" => c.looks = value.split('|').filter_map(look).collect(),
                 "notify" => {
@@ -853,6 +868,8 @@ impl Config {
              language = {}\n\
              # Name of an installed font, or empty for the built-in one.\n\
              font = {}\n\
+             # Text size as a percentage of the default.\n\
+             font_size = {}\n\
              # App id of your favourite player. Set it with the star in the sound list.\n\
              favourite = {}\n\
              # App names whose notifications may appear, separated by commas.\n\
@@ -888,6 +905,7 @@ impl Config {
             self.keys[0], self.keys[1], self.keys[2], self.keys[3],
             self.lang.code(),
             self.font.as_deref().unwrap_or(""),
+            self.font_size,
             self.favourite.as_deref().unwrap_or(""),
             self.notify.join(", "),
             self.looks.iter().map(look_text).collect::<Vec<_>>().join(" | "),
@@ -1332,6 +1350,7 @@ fn valid_value(key: &str, value: &str) -> bool {
         "auto_hide" => matches!(value, "off" | "apps" | "always"),
         "animations" => matches!(value, "windows" | "on" | "off"),
         "low_battery" | "settings_black" | "pet_minutes" | "focus_minutes" | "break_minutes" => value.parse::<u32>().is_ok(),
+        "font_size" => value.parse::<u32>().is_ok(),
         "memory" => matches!(value, "off" | "open" | "bar"),
         "pet" => matches!(value, "no" | "off") || Animal::named(value).is_some(),
         "language" => crate::i18n::valid_code(value),
@@ -1452,6 +1471,7 @@ mod tests {
             keys: ["Win+F5".into(), String::new(), "Ctrl+Alt+P".into(), "Win+C".into()],
             lang: Lang::Code("zh-CN"),
             font: Some("Some Font".into()),
+            font_size: 125,
             favourite: Some("Player.exe".into()),
             notify: vec!["Mail".into(), "Team Chat".into()],
             looks: vec![("My buds, left = right".into(), (Thing::Buds(Buds::Hook), Tone::Pink)), ("耳机 Q45".into(), (Thing::Headphones, Tone::Silver))],
@@ -1464,6 +1484,20 @@ mod tests {
         };
         assert_eq!(Config::parse(&c.text()), c);
         assert_eq!(Config::parse(&Config::default().text()), Config::default());
+    }
+
+    #[test]
+    fn system_font_is_the_default_on_each_platform() {
+        assert_eq!(
+            Config::default().font.as_deref(),
+            Some(if cfg!(target_os = "macos") {
+                MACOS_SYSTEM_FONT
+            } else if cfg!(windows) {
+                WINDOWS_SYSTEM_FONT
+            } else {
+                LINUX_SYSTEM_FONT
+            }),
+        );
     }
 
     #[test]
@@ -1580,6 +1614,17 @@ mod tests {
         assert!(!Config::default().visit_done && !Config::default().visit_notice);
         assert!(valid_value("pet_minutes", "20") && !valid_value("pet_minutes", "often"));
         assert!(valid_value("pet_visits", "no") && !valid_value("pet_visits", "often"));
+    }
+
+    #[test]
+    fn font_size_defaults_parses_and_stays_in_range() {
+        assert_eq!(Config::default().font_size, 100);
+        assert_eq!(Config::parse("font_size = 125").font_size, 125);
+        assert_eq!(Config::parse("font_size = 20").font_size, 80);
+        assert_eq!(Config::parse("font_size = 200").font_size, 140);
+        assert_eq!(Config::parse("font_size = invalid").font_size, 100);
+        assert!(valid_value("font_size", "120"));
+        assert!(!valid_value("font_size", "large"));
     }
 
     #[test]

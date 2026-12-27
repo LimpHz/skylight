@@ -18,9 +18,14 @@ pub struct Text {
     /// Which font takes over for other scripts.
     others: IDWriteFontFallback,
     _loader: IDWriteInMemoryFontFileLoader,
+    size_scale: f32,
 }
 
 impl Text {
+    pub fn set_size_scale(&mut self, scale: f32) {
+        self.size_scale = scale;
+    }
+
     /// `family` overrides the bundled font with an installed one.
     pub fn new(family: Option<&str>) -> Result<Self> {
         unsafe {
@@ -61,12 +66,14 @@ impl Text {
                 family: family.unwrap_or(FAMILY).into(),
                 others: fallback.CreateFontFallback()?,
                 _loader: loader,
+                size_scale: 1.0,
             })
         }
     }
 
     /// One line, vertically centred in `height`, cut with an ellipsis.
     pub fn layout(&self, text: &str, s: Style, width: f32, height: f32) -> Result<IDWriteTextLayout> {
+        let s = Style { size: s.size * self.size_scale, ..s };
         let axis = |tag, value| DWRITE_FONT_AXIS_VALUE { axisTag: tag, value };
         let clock = text.chars().all(|c| c.is_ascii_digit() || ":-%".contains(c));
         let text: Vec<u16> = text.encode_utf16().collect();

@@ -22,7 +22,7 @@ use crate::{autostart, keys};
 use skylight_model::{Buds, Thing, Tone};
 use crate::config::discord_id;
 
-use os::{FONTS, LIKE_SYSTEM, STARTUP, UNANIMATED};
+use os::{LIKE_SYSTEM, STARTUP, UNANIMATED};
 
 const BUDS: [Buds; 3] = [Buds::Stem, Buds::Round, Buds::Hook];
 
@@ -772,10 +772,16 @@ impl App {
                     options: langs.iter().map(|l| l.label().into()).collect(),
                     at: langs.iter().position(|l| *l == c.lang), what: Which::Language,
                 });
-                items.push(Item::Choice {
-                    label: tr("Font"), note: String::new(), options: FONTS.iter().map(|f| tr(f.0)).collect(),
-                    at: FONTS.iter().position(|f| f.1 == c.font.as_deref()), what: Which::Font,
+                let fonts = crate::app::font_families();
+                items.push(Item::List {
+                    label: tr("Font").into(),
+                    options: fonts.iter().enumerate().map(|(i, f)| {
+                        if i < 2 { tr(&f.0).to_owned().into() } else { f.0.clone().into() }
+                    }).collect(),
+                    at: fonts.iter().position(|f| f.1.as_deref() == c.font.as_deref()),
+                    what: Which::Font,
                 });
+                items.push(slide(tr("Font size"), "%", (80, 140), c.font_size, Slide::FontSize));
                 // Older versions of Windows cannot look behind just one window.
                 if !behind::hides() {
                     items.push(slide(tr("Glass to black"), "%", (0, 100), c.settings_black, Slide::Black));
@@ -1304,6 +1310,7 @@ impl App {
                     Slide::Visits => c.visit_minutes = to,
                     Slide::Work => c.focus = to,
                     Slide::Rest => c.rest = to,
+                    Slide::FontSize => c.font_size = to.clamp(80, 140),
                     Slide::Plugin(_) => {}
                     Slide::Black => {
                         c.settings_black = to;
@@ -1356,7 +1363,9 @@ impl App {
                 }
             }
             Pick::Choose(Which::Memory, i) => c.memory = MEMORY[i],
-            Pick::Choose(Which::Font, i) => c.font = FONTS[i].1.map(Into::into),
+            Pick::Choose(Which::Font, i) => {
+                c.font = crate::app::font_families().get(i).and_then(|font| font.1.clone());
+            }
             Pick::Choose(Which::Language, i) => if let Some(lang) = Lang::all().get(i).copied() { c.lang = lang },
             Pick::Picture => picture::choose(c.theme.slot()),
             Pick::NoPicture => {
@@ -1663,7 +1672,7 @@ impl App {
                 settings.frame.set_title(tr("Skylight settings"));
             }
         }
-        if words || now.font != before.font {
+        if words || now.font != before.font || now.font_size != before.font_size {
             self.set_font()?;
             self.repaint()?;
         }
@@ -1988,6 +1997,7 @@ impl App {
     /// The theme's rounded font where the system has it, or else the chosen one.
     fn set_font(&mut self) -> Result<()> {
         self.ui.text = Text::new(font(&self.config))?;
+        self.ui.text.set_size_scale(self.config.font_size as f32 / 100.0);
         Ok(())
     }
 
@@ -2230,7 +2240,7 @@ fn apply_custom_slide(draft: &mut CustomTheme, shades: &mut [(f32, f32, f32); 2]
             };
             draft.line = from_hsv(shade.0, shade.1, shade.2);
         }
-        Slide::Low | Slide::Work | Slide::Rest | Slide::Visits | Slide::Black | Slide::Plugin(_) => {}
+        Slide::Low | Slide::Work | Slide::Rest | Slide::Visits | Slide::FontSize | Slide::Black | Slide::Plugin(_) => {}
     }
 }
 

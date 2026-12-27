@@ -24,14 +24,6 @@ use x11rb::protocol::xinput::{self, ConnectionExt as _};
 use x11rb::protocol::xproto::*;
 use x11rb::protocol::Event;
 
-/// Fonts most systems have. Inter is built in, so it has no name here.
-pub(super) const FONTS: [(&str, Option<&str>); 5] = [
-    ("Inter", None),
-    ("Ubuntu", Some("Ubuntu")),
-    ("Noto Sans", Some("Noto Sans")),
-    ("Serif", Some("DejaVu Serif")),
-    ("Mono", Some("DejaVu Sans Mono")),
-];
 pub(super) const STARTUP: &str = "Start when you sign in";
 pub(super) const LIKE_SYSTEM: &str = "Like the system";
 pub(super) const UNANIMATED: &str = "Animations are switched off in the system settings";

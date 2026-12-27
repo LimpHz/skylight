@@ -337,4 +337,4 @@ Click the gear beside the open island, or open Skylight again from your apps.
 | **Shortcuts** | On or off, and which keys |
 | **General** | Opening at sign-in, screenshots (not on Linux), language, font, version, updates, support, quit |
 
-The interface is in English until you pick another language. In **General**, open the list beside **Language** and pick **Khmer (ខ្មែរ)**, **English**, **Chinese (简体中文)** or **Turkish (Türkçe)** to switch right away. In `settings.txt` this is `language = khmer`, `english`, `chinese` or `turkish`, or `system` to follow the desktop where it is in one of these.
+The interface is in English until you pick another language. In **General**, open the list beside **Language** and pick **Khmer (ខ្មែរ)**, **English**, **Chinese (简体中文)** or **Turkish (Türkçe)** to switch right away. In `settings.txt` this is `language = khmer`, `english`, `chinese` or `turkish`, or `system` to follow the desktop where it is in one of these. Skylight uses your operating system's system font by default; change it in **General** if you prefer another, and use **Font size** to scale text from 80% to 140%.

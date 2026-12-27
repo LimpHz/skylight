@@ -105,6 +105,7 @@ struct Line {
 
 pub struct Text {
     fonts: RefCell<Fonts>,
+    size_scale: f32,
 }
 
 fn failed() -> Error {
@@ -134,7 +135,12 @@ impl Text {
             system: OnceCell::new(),
         };
         if let Some(name) = family {
-            let query = fontdb::Query { families: &[fontdb::Family::Name(name)], ..Default::default() };
+            let family = if name == "sans-serif" {
+                fontdb::Family::SansSerif
+            } else {
+                fontdb::Family::Name(name)
+            };
+            let query = fontdb::Query { families: std::slice::from_ref(&family), ..Default::default() };
             let regular = fonts.database().query(&query);
             let chosen = regular.and_then(|id| fonts.load(id));
             if let Some(at) = chosen {
@@ -146,7 +152,11 @@ impl Text {
                 fonts.bold = bold.and_then(|id| fonts.load(id));
             }
         }
-        Ok(Self { fonts: RefCell::new(fonts) })
+        Ok(Self { fonts: RefCell::new(fonts), size_scale: 1.0 })
+    }
+
+    pub fn set_size_scale(&mut self, scale: f32) {
+        self.size_scale = scale;
     }
 
     fn shape(&self, text: &str, s: Style) -> Line {
@@ -322,22 +332,24 @@ impl Text {
 
     /// Width of `text` on one line, without spaces at its end.
     pub fn width(&self, text: &str, s: Style) -> Result<f32> {
-        Ok(self.shape(text.trim_end(), s).width)
+        Ok(self.shape(text.trim_end(), self.scaled(s)).width)
     }
 
     /// How many lines `text` needs at this width.
     pub fn lines(&self, text: &str, s: Style, width: f32) -> Result<u32> {
-        Ok(self.broken(text, s, width).len() as u32)
+        Ok(self.broken(text, self.scaled(s), width).len() as u32)
     }
 
     /// Height of `text` over as many lines as it needs.
     pub fn height(&self, text: &str, s: Style, width: f32) -> Result<f32> {
+        let s = self.scaled(s);
         Ok(self.broken(text, s, width).len() as f32 * self.metrics(s).1)
     }
 
     /// Draws over several lines from the top of the box, trimmed to fit it.
     pub fn wrap(&self, dc: &Dc, text: &str, s: Style, area: (f32, f32, f32, f32), brush: &Brush) -> Result<()> {
         let (x, y, w, h) = area;
+        let s = self.scaled(s);
         let (ascent, height) = self.metrics(s);
         let lines = self.broken(text, s, w);
         let fit = ((h + 1.0) / height).floor().max(1.0) as usize;
@@ -359,6 +371,7 @@ impl Text {
         &self, dc: &Dc, text: &str, s: Style, area: (f32, f32, f32, f32), from: f32, brush: &Brush,
     ) -> Result<()> {
         let (x, y, w, h) = area;
+        let s = self.scaled(s);
         let (ascent, height) = self.metrics(s);
         let mask = Self::clip(dc, area);
         for (i, text) in self.broken(text, s, w).iter().enumerate() {
@@ -375,12 +388,13 @@ impl Text {
 
     /// `s`, made up to a quarter smaller if that keeps `text` in one piece.
     pub fn fit(&self, text: &str, s: Style, width: f32) -> Result<Style> {
-        let shrink = (width / self.shape(text, s).width.max(1.0) * 0.99).clamp(0.75, 1.0);
+        let shrink = (width / self.shape(text, self.scaled(s)).width.max(1.0) * 0.99).clamp(0.75, 1.0);
         Ok(Style { size: s.size * shrink, ..s })
     }
 
     /// One line, vertically centred in the box `(x, y, width, height)`.
     pub fn draw(&self, dc: &Dc, text: &str, s: Style, (x, y, w, h): (f32, f32, f32, f32), brush: &Brush) -> Result<()> {
+        let s = self.scaled(s);
         if w <= 0.0 {
             return Ok(());
         }
@@ -391,6 +405,10 @@ impl Text {
         let at = (x + Self::begin(&line, s, w), y + (h - height) / 2.0 + ascent);
         self.paint(dc, &line, s, at, brush, mask.as_ref());
         Ok(())
+    }
+
+    fn scaled(&self, s: Style) -> Style {
+        Style { size: s.size * self.size_scale, ..s }
     }
 }
 

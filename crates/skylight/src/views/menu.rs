@@ -87,6 +87,7 @@ pub enum Slide {
     Visits,
     Work,
     Rest,
+    FontSize,
     /// The glass of the settings window.
     Black,
     /// A setting of the plugin on show, by its place in the list.

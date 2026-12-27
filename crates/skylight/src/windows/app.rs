@@ -14,15 +14,6 @@ use windows::Win32::UI::WindowsAndMessaging::*;
 use windows::UI::Composition::Desktop::DesktopWindowTarget;
 use windows::UI::Composition::{Compositor, ContainerVisual};
 
-/// Fonts that come with Windows and suit small sizes. Inter is built in, so it has no name here.
-#[cfg(windows)]
-pub(super) const FONTS: [(&str, Option<&str>); 5] = [
-    ("Inter", None),
-    ("Segoe UI", Some("Segoe UI Variable")),
-    ("Bahnschrift", Some("Bahnschrift")),
-    ("Georgia", Some("Georgia")),
-    ("Consolas", Some("Consolas")),
-];
 #[cfg(windows)]
 pub(super) const STARTUP: &str = "Start with Windows";
 #[cfg(windows)]
@@ -30,15 +21,6 @@ pub(super) const LIKE_SYSTEM: &str = "Like Windows";
 #[cfg(windows)]
 pub(super) const UNANIMATED: &str = "Animations are switched off in Windows";
 
-/// The same on a Mac.
-#[cfg(target_os = "macos")]
-pub(super) const FONTS: [(&str, Option<&str>); 5] = [
-    ("Inter", None),
-    ("Helvetica", Some("Helvetica Neue")),
-    ("Avenir", Some("Avenir Next")),
-    ("Georgia", Some("Georgia")),
-    ("Menlo", Some("Menlo")),
-];
 #[cfg(target_os = "macos")]
 pub(super) const STARTUP: &str = "Start at login";
 #[cfg(target_os = "macos")]

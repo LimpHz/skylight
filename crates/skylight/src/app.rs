@@ -565,6 +565,8 @@ impl App {
         custom_store.live = crate::custom::lent_image(&config.theme);
         custom_store.sweep();
         let mut state = State::new(config.wide, config.hide_when_idle);
+        state.set_continue_where_left_off(config.continue_where_left_off);
+        state.set_last_used(config.last_card.as_deref().and_then(Kind::from_saved_name));
         state.no_ai = !config.usage;
         state.ai_off_bar = !config.bar_ai;
         let (windows, compositor, host) = os::open()?;
@@ -957,6 +959,14 @@ impl App {
 
     /// Brings the screen in line with the state.
     fn refresh(&mut self) -> Result<()> {
+        if self.config.continue_where_left_off {
+            if let Some(name) = self.state.last_used().and_then(Kind::saved_name) {
+                if self.config.last_card.as_deref() != Some(name) {
+                    self.config.last_card = Some(name.into());
+                    self.save_config();
+                }
+            }
+        }
         self.camera = self.windows.camera();
         let below = self.below();
         let split = self.split();
@@ -2689,7 +2699,7 @@ impl App {
             };
         }
         if tapped && !matches!(self.state.view(), View::Expanded(_)) {
-            return self.open_now();
+            return self.open_now(false);
         }
         if tapped {
             let kind = match self.state.view() {
@@ -2705,8 +2715,8 @@ impl App {
         self.refresh()
     }
 
-    /// Opens what is under the pointer.
-    fn open_now(&mut self) -> Result<()> {
+    /// Opens the last-used card on hover, or the card under a deliberate click.
+    fn open_now(&mut self, prefer_last: bool) -> Result<()> {
         self.stop(Timer::Open);
         if self.state.view() == View::Hidden {
             self.state.reveal();
@@ -2723,7 +2733,11 @@ impl App {
             }
         }
         let under = self.cursor().and_then(|(x, _)| self.under(x));
-        self.state.expand(under);
+        if prefer_last {
+            self.state.expand_resuming(under);
+        } else {
+            self.state.expand(under);
+        }
         self.refresh()
     }
 
@@ -2786,7 +2800,7 @@ impl App {
         } else if id == Timer::Clips as usize {
             sources::clips::look();
         } else if id == Timer::Open as usize {
-            self.open_now()?;
+            self.open_now(true)?;
         } else if id == Timer::Close as usize {
             // A slider being dragged keeps the island open.
             if !self.pressed && !self.hover && !self.typing() {

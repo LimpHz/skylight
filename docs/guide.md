@@ -324,6 +324,7 @@ Click the gear beside the open island, or open Skylight again from your apps.
 |---|---|
 | **Appearance** | Themes, colours, glass, corners, outline, background picture |
 | **Island** | Island or notch, wide bar, auto hide, animations, swiping, memory use |
+| **Cards** | General options, including continuing where you left off |
 | **Alerts** | Charging, low battery, Bluetooth, and which apps may show notifications |
 | **Music** | Synced lyrics, and where they open, pausing during focus breaks |
 | **AI tools** | Which tools are connected, usage, replies, [what they are doing](ai-tools.md#what-a-tool-is-doing) |

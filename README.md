@@ -93,8 +93,6 @@ tar -xzf skylight-linux-x86_64.tar.gz
 ./skylight-linux-x86_64/install.sh
 ```
 
-test
-
 On GNOME 45 or newer it also adds [a small extension](docs/linux.md#the-gnome-extension), so the island can hide
 over any window, blur what is behind its glass, and bring your player to the front. Sign out and in once to load it.
 

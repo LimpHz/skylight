@@ -78,9 +78,10 @@ in settings. If you leave the card unanswered, swipe to it on the open island or
 island to ask again the next time it starts. While it waits, it can still read local logs for usage
 and replies without changing the tool's settings.
 
-The tool that keeps logs runs nothing of others until you agree: type `/hooks` in it once and trust
-Skylight. Its usage and replies work without that. The hooked tool's usage appears after your next
-message in a terminal.
+Codex runs Skylight's hooks only after you review and trust them. In Codex CLI, type `/hooks`; in the
+desktop app, choose **Review hooks** in the composer or open **Settings > Hooks**. Trust Skylight's
+entries there. Its usage and replies work without hook trust, but hooks are needed for interactive
+questions. The hooked tool's usage appears after your next message in a terminal.
 
 To disconnect a tool, right-click, then "AI tools", and turn it off. That removes the entries, and
 it stays off. Turning it off in `settings.txt` does the same, but turning it on there does not

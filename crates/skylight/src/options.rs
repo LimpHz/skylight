@@ -191,7 +191,7 @@ impl App {
                         // Switched on in the file, which never adds a hook.
                         (_, true, _) if i == 1 && !connect::connected(1) => tr("On. To answer it here, turn it off and on again"),
                         // It runs nothing of others until the user agrees.
-                        (_, true, _) if i == 1 => tr("On. To answer it here, type /hooks in it and trust Skylight"),
+                        (_, true, _) if i == 1 => tr("On. Trust Skylight's hooks in Codex: /hooks in CLI, Settings > Hooks in the app"),
                         (_, true, false) if i == 2 => tr("On. Appears after your next message"),
                         (_, true, false) => tr("On. Appears after your next message in a terminal"),
                         (_, true, true) => tr_ctx("On", "ai"),

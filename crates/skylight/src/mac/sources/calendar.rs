@@ -3,7 +3,7 @@ use serde_json::Value;
 use std::ffi::CStr;
 use std::os::raw::c_char;
 
-type Item = (u32, String, String);
+type Item = (u32, String, String, String);
 
 unsafe extern "C" {
     fn skylight_calendar_fetch(year: i32, month: i32, callback: extern "C" fn(i32, i32, bool, *const c_char));
@@ -24,7 +24,12 @@ extern "C" fn receive(year: i32, month: i32, allowed: bool, json: *const c_char)
         .and_then(|v| v.as_array().cloned())
         .unwrap_or_default()
         .into_iter()
-        .filter_map(|v| Some((v["day"].as_u64()? as u32, v["time"].as_str()?.to_owned(), v["title"].as_str()?.to_owned())))
+        .filter_map(|v| Some((
+            v["day"].as_u64()? as u32,
+            v["time"].as_str()?.to_owned(),
+            v["end_time"].as_str().unwrap_or("").to_owned(),
+            v["title"].as_str()?.to_owned(),
+        )))
         .collect::<Vec<Item>>();
     post(Event::Calendar(year, month, allowed, events));
 }

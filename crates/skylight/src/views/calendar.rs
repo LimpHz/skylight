@@ -155,7 +155,7 @@ pub struct Calendar {
     first: usize,
     /// Days with a reminder, and how each comes back.
     marks: Vec<(i64, Repeat)>,
-    events: Vec<(u32, String, String)>,
+    events: Vec<(u32, String, String, String)>,
     allowed: Option<bool>,
     agenda_start: usize,
     agenda_rest: f32,
@@ -262,7 +262,7 @@ impl Calendar {
         self.draw(ui)
     }
 
-    pub fn events(&mut self, ui: &Ui, year: i32, month: i32, allowed: bool, events: Vec<(u32, String, String)>) -> Result<()> {
+    pub fn events(&mut self, ui: &Ui, year: i32, month: i32, allowed: bool, events: Vec<(u32, String, String, String)>) -> Result<()> {
         if self.shown.year() != year || self.shown.index() as i32 + 1 != month {
             return Ok(());
         }
@@ -373,14 +373,14 @@ impl Calendar {
                 }
                 c.text.draw(c.dc, &day.to_string(), style(13.5, heavy, Align::Center), (x, y, cell, ROW), &ink)?;
                 let on = month.day(day);
-                if marks.iter().any(|(from, repeat)| repeat.falls(*from, on)) || events.iter().any(|(event_day, _, _)| month == shown && *event_day as i32 == day) {
+                if marks.iter().any(|(from, repeat)| repeat.falls(*from, on)) || events.iter().any(|(event_day, _, _, _)| month == shown && *event_day as i32 == day) {
                     // On the mark of today it takes the colour of the number.
                     c.disc((x + cell / 2.0, y + ROW - 5.0), DOT, &ink);
                 }
             }
             let heading = selected.map_or_else(|| tr("Select a day").to_owned(), |(month, day)| fill(tr("{month} {day}"), &[("month", &tr(MONTHS[month.index()])), ("day", &day)]));
             c.text.draw(c.dc, &heading, style(12.0, 650.0, Align::Left), (PAD, AGENDA_TOP, width - PAD * 2.0, 17.0), &c.white(0.78)?)?;
-            let day_events = events.iter().filter(|(day, _, _)| selected.is_some_and(|(month, selected_day)| month == shown && *day as i32 == selected_day)).collect::<Vec<_>>();
+            let day_events = events.iter().filter(|(day, _, _, _)| selected.is_some_and(|(month, selected_day)| month == shown && *day as i32 == selected_day)).collect::<Vec<_>>();
             let last_start = day_events.len().saturating_sub(3);
             let start = self.agenda_start.min(last_start);
             let on_day = day_events.iter().skip(start).take(3).collect::<Vec<_>>();
@@ -392,11 +392,15 @@ impl Calendar {
                 c.text.draw(c.dc, tr("No events"), style(12.0, 450.0, Align::Left), (PAD, AGENDA_TOP + 20.0, width - PAD * 2.0, 18.0), &c.white(0.48)?)?;
             } else {
                 let visible = on_day.len();
-                for (i, (_, time, title)) in on_day.into_iter().enumerate() {
+                for (i, (_, time, end_time, title)) in on_day.into_iter().enumerate() {
                     let y = AGENDA_TOP + 19.0 + i as f32 * 18.0;
-                    c.text.draw(c.dc, time, style(11.5, 500.0, Align::Left), (PAD, y, 55.0, 17.0), &c.white(0.55)?)?;
-                    let look = c.text.fit(title, style(12.0, 500.0, Align::Left), width - PAD * 2.0 - 62.0)?;
-                    c.text.draw(c.dc, title, look, (PAD + 62.0, y, width - PAD * 2.0 - 62.0, 17.0), &c.white(0.88)?)?;
+                    let time = if end_time.is_empty() { time.clone() } else { format!("{time} – {end_time}") };
+                    let time_style = c.text.fit(&time, style(11.5, 500.0, Align::Left), 126.0)?;
+                    c.text.draw(c.dc, &time, time_style, (PAD, y, 126.0, 17.0), &c.white(0.55)?)?;
+                    let title_left = PAD + 134.0;
+                    let title_width = (width - PAD - title_left).max(0.0);
+                    let look = c.text.fit(title, style(12.0, 500.0, Align::Left), title_width)?;
+                    c.text.draw(c.dc, title, look, (title_left, y, title_width, 17.0), &c.white(0.88)?)?;
                 }
                 if day_events.len() > 3 {
                     let shown = (start + 1, (start + visible).min(day_events.len()), day_events.len());
@@ -533,7 +537,7 @@ impl Activity for Calendar {
 
     fn scroll(&mut self, ui: &Ui, by: f32) -> Result<bool> {
         if self.agenda_scroll.replace(false) {
-            let total = self.events.iter().filter(|(day, _, _)| self.selected.is_some_and(|(month, selected_day)| month == self.shown && *day as i32 == selected_day)).count();
+            let total = self.events.iter().filter(|(day, _, _, _)| self.selected.is_some_and(|(month, selected_day)| month == self.shown && *day as i32 == selected_day)).count();
             let steps = turn(&mut self.agenda_rest, by);
             if steps != 0 {
                 let last = total.saturating_sub(3) as i32;

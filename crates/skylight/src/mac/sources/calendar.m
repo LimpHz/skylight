@@ -38,6 +38,7 @@ static void report(int year, int month, bool allowed, CalendarCallback callback)
         [items addObject:@{
             @"day": @(day),
             @"time": event.isAllDay ? @"All day" : [time stringFromDate:event.startDate],
+            @"end_time": event.isAllDay ? @"" : [time stringFromDate:event.endDate],
             @"title": event.title ?: @""
         }];
     }

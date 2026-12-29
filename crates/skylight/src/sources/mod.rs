@@ -78,7 +78,7 @@ pub enum Event {
     /// Song on show, every player, the favourite's id, and its ordering ack.
     Media(Option<Box<media::Track>>, Vec<media::Player>, Option<String>, media::FavouriteAck),
     #[cfg(target_os = "macos")]
-    Calendar(i32, i32, bool, Vec<(u32, String, String)>),
+    Calendar(i32, i32, bool, Vec<(u32, String, String, String)>),
     Levels([f32; levels::BANDS]),
     Lyrics(String, Vec<lyrics::Line>),
     /// Tool index and what changed.

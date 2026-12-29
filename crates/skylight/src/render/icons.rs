@@ -262,6 +262,10 @@ pub const ARCH: Icon = Icon {
            C7.514 19.089 7.179 12.892 12.037 12.892 C16.894 12.892 16.559 19.089 21.751 22.607 Z",
     line: "", pen: (0.0, 0.0),
 };
+/// Mark of the fourth AI tool, from a public domain icon set.
+pub const FRAME: Icon = Icon {
+    fill: "M22 24 L2 24 L2 0 L22 0 Z M17 4.8 L7 4.8 L7 19.2 L17 19.2 Z", line: "", pen: (0.0, 0.0),
+};
 /// Marks of the AI tools, from a public domain icon set.
 pub const SPARK: Icon = Icon {
     fill: "M4.714 15.956 L9.432 13.308 L9.511 13.078 L9.432 12.95 L9.201 12.95 L8.412 12.902 L5.716 12.829 \
@@ -318,12 +322,29 @@ pub const KNOT: Icon = Icon {
            L9.404 10.498 Z",
     line: "", pen: (0.0, 0.0),
 };
+pub const COPY: Icon = Icon {
+    fill: "",
+    line: "M10 8.6 L16.8 8.6 C18.2 8.6 19 9.4 19 10.8 L19 17.4 C19 18.8 18.2 19.6 16.8 19.6 L10 19.6 C8.6 19.6 7.8 18.8 7.8 17.4 L7.8 10.8 C7.8 9.4 8.6 8.6 10 8.6 Z M5 15 L5 7 C5 5.4 5.9 4.4 7.6 4.4 L14.6 4.4",
+    pen: (0.0, 1.7),
+};
 pub const TRASH: Icon = Icon {
     fill: "",
     line: "M4.5 7 L19.5 7 M9 7 L9 4.8 C9 4.3 9.4 4 9.9 4 L14.1 4 C14.6 4 15 4.3 15 4.8 L15 7 \
            M6.5 7 L7.3 18.8 C7.3 19.5 7.9 20 8.6 20 L15.4 20 C16.1 20 16.7 19.5 16.7 18.8 L17.5 7 \
            M10.2 10.8 L10.2 16.2 M13.8 10.8 L13.8 16.2",
     pen: (0.0, 1.9),
+};
+/// An eye, for a closer look.
+pub const EYE: Icon = Icon {
+    fill: "", pen: (0.0, 1.9),
+    line: "M2.8 12 C5.2 7.8 8.4 5.8 12 5.8 C15.6 5.8 18.8 7.8 21.2 12 C18.8 16.2 15.6 18.2 12 18.2 C8.4 18.2 5.2 16.2 2.8 12 Z \
+           M14.8 12 C14.8 13.6 13.6 14.8 12 14.8 C10.4 14.8 9.2 13.6 9.2 12 C9.2 10.4 10.4 9.2 12 9.2 C13.6 9.2 14.8 10.4 14.8 12 Z",
+};
+/// A tray to put things in.
+pub const SHELF: Icon = Icon {
+    fill: "", pen: (0.0, 1.9),
+    line: "M4 13.4 L6.6 6.6 C7 5.6 7.6 5.2 8.6 5.2 L15.4 5.2 C16.4 5.2 17 5.6 17.4 6.6 L20 13.4 L20 16.8 \
+           C20 18.2 19.2 19 17.8 19 L6.2 19 C4.8 19 4 18.2 4 16.8 L4 13.4 L8.8 13.4 L10 15.6 L14 15.6 L15.2 13.4 L20 13.4",
 };
 /// Lines of text.
 pub const TEXT: Icon = Icon { fill: "", line: "M5 7 L19 7 M5 12 L19 12 M5 17 L13.4 17", pen: (0.0, 2.1) };

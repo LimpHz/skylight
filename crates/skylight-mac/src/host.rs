@@ -82,6 +82,10 @@ fn hwnd(id: usize) -> HWND {
     HWND(id as *mut c_void)
 }
 
+pub(crate) fn view_of(window: HWND) -> Option<Object> {
+    find(|w| w.id == id_of(window), |w| w.view.clone())
+}
+
 fn find<R>(f: impl Fn(&Window) -> bool, get: impl FnOnce(&Window) -> R) -> Option<R> {
     WINDOWS.with_borrow(|all| all.iter().find(|w| f(w)).map(get))
 }
@@ -408,6 +412,7 @@ fn view_class() -> &'static AnyClass {
         b.add_method(sel!(mouseDragged:), mouse_dragged as extern "C-unwind" fn(_, _, _));
         b.add_method(sel!(mouseExited:), ignore as extern "C-unwind" fn(_, _, _));
         crate::dragging::teach(b);
+        crate::catching::teach(b);
         b.add_method(sel!(scrollWheel:), scroll as extern "C-unwind" fn(_, _, _));
         b.add_method(sel!(keyDown:), key_down as extern "C-unwind" fn(_, _, _));
         b.add_method(sel!(performKeyEquivalent:), key_equivalent as extern "C-unwind" fn(_, _, _) -> _);
@@ -851,8 +856,38 @@ pub fn on_space_change(notice: impl Fn() + 'static) {
     }
 }
 
+/// Calls `notice` on the main thread when the screen goes dark or comes back,
+/// with whether it is dark, and when the Mac is locked or unlocked, with
+/// `true` first.
+pub fn on_sight_change(notice: impl Fn(bool, bool) + 'static) {
+    let notice = std::rc::Rc::new(notice);
+    unsafe {
+        let workspace: Object = msg_send![class!(NSWorkspace), sharedWorkspace];
+        let screens: Object = msg_send![&*workspace, notificationCenter];
+        let lock: Object = msg_send![class!(NSDistributedNotificationCenter), defaultCenter];
+        for (center, name, locking, on) in [
+            (&screens, "NSWorkspaceScreensDidSleepNotification", false, true),
+            (&screens, "NSWorkspaceScreensDidWakeNotification", false, false),
+            (&lock, "com.apple.screenIsLocked", true, true),
+            (&lock, "com.apple.screenIsUnlocked", true, false),
+        ] {
+            let notice = notice.clone();
+            let block = RcBlock::new(move |_: *mut AnyObject| notice(locking, on));
+            // Kept for as long as the program runs.
+            let observer: Object = msg_send![
+                &**center,
+                addObserverForName: &*NSString::from_str(name),
+                object: std::ptr::null::<AnyObject>(),
+                queue: std::ptr::null::<AnyObject>(),
+                usingBlock: &*block
+            ];
+            std::mem::forget(observer);
+        }
+    }
+}
+
 /// Calls `work` every `seconds`, also while a menu or a slider is held.
-fn repeat(seconds: f64, work: impl Fn() + 'static) -> Object {
+pub(crate) fn repeat(seconds: f64, work: impl Fn() + 'static) -> Object {
     let block = RcBlock::new(move |_: *mut AnyObject| work());
     unsafe {
         let timer: Object =
@@ -865,7 +900,7 @@ fn repeat(seconds: f64, work: impl Fn() + 'static) -> Object {
     }
 }
 
-fn stop(timer: &Object) {
+pub(crate) fn stop(timer: &Object) {
     unsafe {
         let _: () = msg_send![&**timer, invalidate];
     }
@@ -1107,7 +1142,8 @@ pub fn backing() -> f64 {
 
 struct Ask {
     title: &'static str,
-    kinds: &'static [&'static str],
+    /// None for a folder.
+    kinds: Option<&'static [&'static str]>,
     done: Box<dyn FnOnce(Option<std::path::PathBuf>) + Send>,
 }
 
@@ -1118,11 +1154,17 @@ extern "C" fn open_panel(context: *mut c_void) {
         let _: () = msg_send![&*app, activateIgnoringOtherApps: Bool::YES];
         let panel: Object = msg_send![class!(NSOpenPanel), openPanel];
         let _: () = msg_send![&*panel, setMessage: &*NSString::from_str(ask.title)];
-        let kinds: Vec<Retained<NSString>> = ask.kinds.iter().map(|k| NSString::from_str(k)).collect();
-        let pointers: Vec<*const NSString> = kinds.iter().map(Retained::as_ptr).collect();
-        let pointers = pointers.as_ptr().cast::<*const AnyObject>();
-        let list: Object = msg_send![class!(NSArray), arrayWithObjects: pointers, count: kinds.len()];
-        let _: () = msg_send![&*panel, setAllowedFileTypes: &*list];
+        if let Some(kinds) = ask.kinds {
+            let kinds: Vec<Retained<NSString>> = kinds.iter().map(|k| NSString::from_str(k)).collect();
+            let pointers: Vec<*const NSString> = kinds.iter().map(Retained::as_ptr).collect();
+            let pointers = pointers.as_ptr().cast::<*const AnyObject>();
+            let list: Object = msg_send![class!(NSArray), arrayWithObjects: pointers, count: kinds.len()];
+            let _: () = msg_send![&*panel, setAllowedFileTypes: &*list];
+        } else {
+            let _: () = msg_send![&*panel, setCanChooseFiles: Bool::NO];
+            let _: () = msg_send![&*panel, setCanChooseDirectories: Bool::YES];
+            let _: () = msg_send![&*panel, setCanCreateDirectories: Bool::YES];
+        }
         let answer: isize = msg_send![&*panel, runModal];
         let url: Option<Object> = msg_send![&*panel, URL];
         let path: Option<Retained<NSString>> = match url.filter(|_| answer == 1) {
@@ -1139,7 +1181,16 @@ extern "C" fn open_panel(context: *mut c_void) {
 pub fn choose_file(
     title: &'static str, kinds: &'static [&'static str], done: Box<dyn FnOnce(Option<std::path::PathBuf>) + Send>,
 ) {
-    let ask = Box::into_raw(Box::new(Ask { title, kinds, done }));
+    open(Ask { title, kinds: Some(kinds), done });
+}
+
+/// The same for a folder.
+pub fn choose_folder(title: &'static str, done: Box<dyn FnOnce(Option<std::path::PathBuf>) + Send>) {
+    open(Ask { title, kinds: None, done });
+}
+
+fn open(ask: Ask) {
+    let ask = Box::into_raw(Box::new(ask));
     unsafe { dispatch_async_f(&raw const _dispatch_main_q, ask.cast(), open_panel) };
 }
 

@@ -14,6 +14,7 @@
 - [Focus timer](#focus-timer)
 - [To-do](#to-do)
 - [Clipboard](#clipboard)
+- [Shelf](#shelf)
 - [Your own things on the bar](#your-own-things-on-the-bar)
 - [Builds and tests](#builds-and-tests)
 - [Shortcuts](#shortcuts)
@@ -36,6 +37,9 @@ clicks go to the app. To call it back, rest the pointer on the middle of the top
 press Ctrl+Alt+I. On Linux this needs
 [its GNOME extension](linux.md#the-gnome-extension), and on a Mac it is off at first. Under Island in the settings you can turn this off, keep it hidden
 always, use only the shortcut, or silence alerts while it is hidden.
+
+It is never over a fullscreen app, such as a game or a video, unless you turn on **Show over fullscreen apps** there. Then you can
+call it over those too. If it hides by itself, it still stays away until you do.
 
 ## Look
 
@@ -230,7 +234,8 @@ timer** in the right-click menu. Settings can change both lengths, and pause you
 
 A list of what needs doing today. It is off at first: turn on **Show to-do list** in the right-click
 menu, or **Add to island** (or **Add to notch**) under To-do in settings. Then open the island and
-swipe to it.
+swipe to the calendar, where the list is beside the [month](#calendar). With the calendar card off,
+the list has a card of its own.
 
 Click the field, type a task and press Enter. Esc leaves the field. Click the circle when a task is
 done: it is crossed out and then removed. The cross removes it at once. **Undo** brings back the last task
@@ -253,8 +258,16 @@ There are no reminders while the to-do list or Skylight is off.
 ## Calendar
 
 The month, to see which day a date is. Open the island and swipe to it, or click the date on the bar, which
-is under **Bar** in settings. The arrows, or scrolling over the days, go to other months, and **Today** goes back. Days with a reminder have a dot.
+is under **Bar** in settings. The arrows, or scrolling over the days, go to other months, and **Today** goes back. Days with a task have a dot.
 Scrolling over the title closes the island as usual.
+
+With the [to-do list](#to-do) on, it is on the same card, the month on one half and the tasks on the other. Under To-do
+or Calendar in settings, **To-do and calendar** gives each its own card instead. On one card, click a day to see the
+tasks that give it a dot, or drag to another and let go. A task you type then is for that day. It has no time and no
+reminder until you give it one with its bell. A day that is over takes no new ones, and a task that comes back is ticked
+on today's list, not on another day. Click today for today's list again. A task for a later day is not on that list
+until its day comes, and one you have not ticked stays on it afterwards. Here a dot of today's colour between the arrows
+goes back to this month.
 
 The week begins on the day your system is set to. On Linux that is the one of your locale (`LC_TIME`). The names are in
 the language of Skylight. It needs no account and no internet.
@@ -282,6 +295,72 @@ pinned. A text above 1 MB or a picture above 12 MB is left out, and so are files
 The list is in memory only and gone when Skylight closes. To keep what is pinned, turn on **Save pinned ones**. They are
 then in the folder `clipboard`, beside the settings, and not encrypted, so do not pin a password. Turning it off deletes
 them. Turning only the card off, or removing Skylight without its settings, does not.
+
+## Shelf
+
+A place to put things down for a moment. Drag files or a link anywhere and the island opens. Drop them on it,
+go to where you need them, and drag them out again.
+
+| Do this | To |
+|---|---|
+| Drag files, a link or a picture onto the island | Put them on the shelf |
+| Drag one out | Put it in another app. On a folder, a file is copied and a link becomes a shortcut |
+| Click some of them | Choose them |
+| Drag one that you chose | Take out all those you chose |
+| Click one twice | Open it. A text is copied |
+| Right-click one, or click its eye | See it large: a picture, the start of a text, what is in a folder, or where a link leads |
+| Click **Copy** there | Copy it, to paste with Ctrl+V (Command+V on a Mac) |
+| Click **Pin** there | Keep it when the rest is cleared |
+| Click **Remove** there | Take it off |
+| Click **Clear all**, twice | Take off all that are not pinned |
+| Click **Undo** | Put back what you took off last, until the card closes |
+
+A text that you selected goes on it too, once the island is there to drop it on. It does not open for one by itself.
+
+While there is something on it, a tray with the number is beside the bar. For two minutes after you dropped something, the island
+opens with the shelf.
+
+Files stay where they are. The shelf only remembers where, up to 60 things, and forgets when Skylight closes. Dragging out always
+copies, and taking a file off never deletes it. One that was moved or deleted is shown as missing.
+
+Links have the icon of their website, which is asked for it. Turn that off with **Show icons of websites** under **Cards**, **Shelf** in
+settings. To have files on it that you copy with Ctrl+C, turn on **Keep files that I copy too** there. The first switch turns
+all of it off.
+
+### Files from a phone
+
+Send photos and files from a phone to the shelf over your Wi-Fi, without an app or an account.
+
+1. Turn on **Connect a phone** under **Cards**, **Shelf** in settings.
+2. Click the phone on the shelf. Windows asks an administrator once to let phones reach Skylight.
+3. Scan the code with the camera of the phone, and open the link. Both have to be on the same Wi-Fi.
+4. Both show the same four digits. Click **Allow** on the island.
+5. Choose files on the phone. Keep its page open and the screen on until they are there.
+
+A file goes on where it stopped if the connection was gone for a moment. If the page was closed, open it again and choose the same
+file once more. The files are saved in `Skylight` in your downloads, or in the folder that you choose under **Save its files to**.
+Click **Stop** on the shelf when you are done.
+
+They are not encrypted on their way, so only use it on a Wi-Fi that you trust.
+[More about privacy](../README.md#privacy)
+
+### Where it does not open
+
+It does not open under a fullscreen app, and on Windows, what you drag from a program that runs as administrator is not noticed.
+[Linux](linux.md#what-is-different) and [macOS](macos.md#what-is-different) differ in a few details.
+
+## App launcher
+
+Press Ctrl+Alt+K to see the apps that are installed. You can also swipe sideways on the open card to it, or right-click the island and
+choose **App launcher**. Type to find an app, and press Enter to start the first, or click any of them. The first letters of its words are
+enough, such as `vsc` for Visual Studio Code. Scroll for more, and press Esc to close it.
+
+Point at an app and click its pin to keep it in front. Click the pin again to take it off.
+
+**General**, **Launcher** in settings has a switch to take it off the cards you swipe through. The shortcut still opens it then, and can
+be changed or removed under **General**, **Shortcuts**.
+
+Websites, manuals and uninstallers from the Start menu are left out, as are entries that Linux apps hide from menus.
 
 ## Your own things on the bar
 
@@ -312,6 +391,7 @@ arguments can hold secrets.
 | Ctrl+Alt+M | Show the next player |
 | Ctrl+Alt+P | Play or pause |
 | Ctrl+Alt+H | Open the [clipboard](#clipboard), once its card is on |
+| Ctrl+Alt+K | Open the [app launcher](#app-launcher) |
 
 On a Mac it is Control+Option with the same letters. Change them under "Shortcuts" in settings, which also says when another app already
 uses one.
@@ -331,6 +411,7 @@ Click the gear beside the open island, or open Skylight again from your apps.
 | **Focus timer** | Its card, and the length of work and breaks |
 | **To-do** | Its card |
 | **Clipboard** | Its card, saving what is pinned, and clearing everything |
+| **Shelf** | Whether it opens, takes files you copy, and shows icons of websites |
 | **Plugins** | Cards made by others. [More about them](plugins.md) |
 | **Bar** | Time, date, battery, tasks left and your own icon |
 | **Pet** | Which [pet](#pet) lives on the bar, if any |

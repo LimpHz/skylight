@@ -119,6 +119,37 @@ impl Gpu {
         })
     }
 
+    /// Puts other pixels into a surface that `picture` made for one of the same size.
+    /// False where that cannot be done.
+    pub fn again(&self, surface: &CompositionDrawingSurface, pixels: &[u8], (w, h): (u32, u32)) -> Result<bool> {
+        self.drew.set(true);
+        let interop: ICompositionDrawingSurfaceInterop = surface.cast()?;
+        unsafe {
+            let mut origin = POINT::default();
+            let dc: ID2D1DeviceContext = interop.BeginDraw(None, &mut origin)?;
+            let (left, top) = (origin.x as u32, origin.y as u32);
+            let place = D2D_RECT_U { left, top, right: left + w, bottom: top + h };
+            debug_assert!(pixels.len() as u32 == w * h * 4);
+            // Copied, as drawing it is slow without a graphics card.
+            let copied = dc.GetTarget().and_then(|t| t.cast::<ID2D1Bitmap>()).and_then(|t| t.CopyFromMemory(Some(&place), pixels.as_ptr().cast(), w * 4));
+            interop.EndDraw()?;
+            Ok(copied.is_ok())
+        }
+    }
+
+    /// Shows a picture that changes all the time, in the surface that is there
+    /// already if it has the right size. A new one each time takes twice the memory
+    /// of the picture, over and over.
+    pub fn show(&self, on: &CompositionSurfaceBrush, pixels: &[u8], size: (u32, u32)) -> Result<()> {
+        if let Some(old) = on.Surface().ok().and_then(|s| s.cast::<CompositionDrawingSurface>().ok()) {
+            let is = old.SizeInt32()?;
+            if (is.Width, is.Height) == (size.0 as i32, size.1 as i32) && self.again(&old, pixels, size)? {
+                return Ok(());
+            }
+        }
+        on.SetSurface(&self.picture(pixels, size)?)
+    }
+
     /// Draws the image cut to a circle.
     pub fn circle(
         &self, dc: &ID2D1DeviceContext, pixels: &[u8], side: u32, (x, y): (f32, f32), radius: f32,

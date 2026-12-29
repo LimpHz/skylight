@@ -724,6 +724,7 @@ impl App {
                 items.push(Item::Row(card.note(tr("Swipe sideways on the open card to find it").into())));
                 items.push(Item::Row(Row::new(tr("App launcher"), End::More, Pick::Launcher).note(c.keys[4].clone())));
                 items.push(Item::Hint(tr("Point at an app there and click its pin to keep it in front").into()));
+            }
             Page::Plugins => {
                 let plain = |label: &str, note: &str| Item::Row(Row { label: label.into(), note: note.into(), end: End::Nothing, pick: None });
                 if let Some(trouble) = &trouble {

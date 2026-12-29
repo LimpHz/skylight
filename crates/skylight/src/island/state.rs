@@ -24,6 +24,10 @@ pub enum Kind {
     Clips,
     /// Memory in use.
     Memory,
+    /// Installed apps, to start one.
+    Launcher,
+    /// Files, links and texts put down for a moment.
+    Shelf,
     /// Cards of plugins.
     Plugin,
     /// A newer version of this app.

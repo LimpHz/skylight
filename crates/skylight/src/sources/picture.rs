@@ -114,6 +114,16 @@ pub fn choose_custom_image(store_dir: PathBuf) {
     });
 }
 
+/// Lets the user choose where the files of a phone go, and posts it.
+pub fn choose_folder() {
+    std::thread::spawn(move || {
+        os::ready(true);
+        if let Ok(folder) = os::ask_folder() {
+            post(Event::PhoneFolder(folder));
+        }
+    });
+}
+
 /// Lets the user choose a shared theme, and reads it in the background.
 pub fn choose_custom_theme(store_dir: PathBuf) {
     std::thread::spawn(move || {
@@ -180,6 +190,22 @@ pub fn prepare() {
 #[cfg(windows)]
 pub fn whole(bytes: &[u8]) -> Option<Pixels> {
     decode(bytes, u32::MAX).ok()
+}
+
+/// The picture in a file, no larger than `room`. None if it is something else.
+#[cfg(not(windows))]
+pub fn fitted(path: &Path, room: (u32, u32)) -> Option<Pixels> {
+    const KINDS: [&str; 11] = ["png", "jpg", "jpeg", "webp", "bmp", "gif", "ico", "tif", "tiff", "heic", "avif"];
+    let end = path.extension()?.to_string_lossy().to_lowercase();
+    if !KINDS.contains(&&end[..]) || std::fs::metadata(path).ok()?.len() > HEAVY {
+        return None;
+    }
+    let bytes = std::fs::read(path).ok()?;
+    let seen = decode(&bytes, room.0.max(room.1)).ok()?;
+    let (w, h) = seen.1;
+    // Only the longest side can be asked for.
+    let by = (room.0 as f32 / w as f32).min(room.1 as f32 / h as f32);
+    if by >= 1.0 { Some(seen) } else { decode(&bytes, ((w.max(h) as f32 * by) as u32).max(1)).ok() }
 }
 
 /// The square in the middle of something copied, small enough for a list.

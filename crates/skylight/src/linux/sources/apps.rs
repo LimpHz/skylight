@@ -23,6 +23,8 @@ pub struct Entry {
     pub icon: String,
     pub program: String,
     pub class: String,
+    /// Not meant to be started by the user, such as what only opens a kind of file.
+    pub hidden: bool,
     browser: bool,
 }
 
@@ -56,6 +58,8 @@ fn parse(id: &str, text: &str) -> Option<Entry> {
             "Icon" => entry.icon = value.into(),
             "StartupWMClass" => entry.class = value.into(),
             "Exec" => entry.program = program_of(value),
+            "NoDisplay" | "Hidden" => entry.hidden |= value == "true",
+            "Type" => entry.hidden |= value != "Application",
             "Categories" => entry.browser = value.split(';').any(|c| c == "WebBrowser"),
             _ => {}
         }
@@ -70,29 +74,33 @@ fn program_of(exec: &str) -> String {
     stem(word)
 }
 
+/// The apps there were at first.
 pub fn entries() -> &'static [Entry] {
     static ALL: OnceLock<Vec<Entry>> = OnceLock::new();
-    ALL.get_or_init(|| {
-        let mut all: Vec<Entry> = vec![];
-        for folder in data() {
-            for file in std::fs::read_dir(folder.join("applications")).into_iter().flatten().flatten() {
-                let file = file.path();
-                if file.extension().is_none_or(|e| e != "desktop") {
-                    continue;
-                }
-                let Some(id) = file.file_stem().map(|s| s.to_string_lossy().into_owned()) else { continue };
-                // An entry nearer the user replaces one further away.
-                if all.iter().any(|e| e.id == id) {
-                    continue;
-                }
-                let Ok(text) = std::fs::read_to_string(&file) else { continue };
-                if let Some(entry) = parse(&id, &text) {
-                    all.push(Entry { file, ..entry });
-                }
+    ALL.get_or_init(installed)
+}
+
+/// The apps there are now.
+pub fn installed() -> Vec<Entry> {
+    let mut all: Vec<Entry> = vec![];
+    for folder in data() {
+        for file in std::fs::read_dir(folder.join("applications")).into_iter().flatten().flatten() {
+            let file = file.path();
+            if file.extension().is_none_or(|e| e != "desktop") {
+                continue;
+            }
+            let Some(id) = file.file_stem().map(|s| s.to_string_lossy().into_owned()) else { continue };
+            // An entry nearer the user replaces one further away.
+            if all.iter().any(|e| e.id == id) {
+                continue;
+            }
+            let Ok(text) = std::fs::read_to_string(&file) else { continue };
+            if let Some(entry) = parse(&id, &text) {
+                all.push(Entry { file, ..entry });
             }
         }
-        all
-    })
+    }
+    all
 }
 
 /// The entry that best fits an app id or program file.
@@ -123,19 +131,24 @@ pub fn picture(name: &str, side: u32) -> Option<Art> {
     if name.is_empty() {
         return None;
     }
-    let file = if name.starts_with('/') { PathBuf::from(name) } else { themed(name, side)? };
+    let file = if name.starts_with('/') { PathBuf::from(name) } else { themed(name, "apps", side)? };
     draw(&file, side)
 }
 
+/// An icon that is not of an app, from its group in the themes.
+pub fn themed_picture(name: &str, group: &str, side: u32) -> Option<Art> {
+    draw(&themed(name, group, side)?, side)
+}
+
 /// The best file of an icon in the themes installed.
-fn themed(name: &str, side: u32) -> Option<PathBuf> {
+fn themed(name: &str, group: &str, side: u32) -> Option<PathBuf> {
     let mut best: Option<(u32, PathBuf)> = None;
     let roots = data().into_iter().map(|d| d.join("icons"));
     for root in roots.chain([home().join(".icons")]) {
         for theme in ["Yaru", "hicolor", "breeze", "Adwaita"] {
             // Breeze has the sizes inside the kind, the others around it.
             let inside = theme == "breeze";
-            let folder = if inside { root.join(theme).join("apps") } else { root.join(theme) };
+            let folder = if inside { root.join(theme).join(group) } else { root.join(theme) };
             for size in std::fs::read_dir(folder).into_iter().flatten().flatten() {
                 let size = size.path();
                 let label = size.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
@@ -145,7 +158,7 @@ fn themed(name: &str, side: u32) -> Option<PathBuf> {
                 }
                 let pixels: u32 = label.split('x').next().and_then(|n| n.parse().ok()).unwrap_or(0);
                 for (ending, worth) in [("svg", 10_000), ("png", pixels)] {
-                    let apps = if inside { size.clone() } else { size.join("apps") };
+                    let apps = if inside { size.clone() } else { size.join(group) };
                     let file = apps.join(format!("{name}.{ending}"));
                     // The smallest that is big enough, else the biggest.
                     let score = if worth >= side { 20_000 - worth } else { worth };
@@ -205,5 +218,14 @@ mod tests {
             assert!(entry(&all, id, path).is_some(), "{id}");
         }
         assert!(entry(&all, "mail", None).is_none());
+    }
+
+    #[test]
+    fn what_is_not_for_the_user_is_hidden() {
+        let hidden = |more: &str| parse("a", &format!("[Desktop Entry]\nName=A\nExec=a\n{more}\n")).unwrap().hidden;
+        assert!(!hidden("Type=Application") && !hidden("NoDisplay=false") && !hidden(""));
+        assert!(hidden("NoDisplay=true") && hidden("Hidden=true") && hidden("Type=Link"));
+        // Only the entry itself counts, not something else it can do.
+        assert!(!hidden("[Desktop Action new]\nNoDisplay=true"));
     }
 }

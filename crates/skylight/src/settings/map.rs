@@ -29,7 +29,10 @@ pub(super) const SECTIONS: [Section; 8] = [
     },
     Section {
         name: "Cards", icon: &icons::STAR, tint: (1.0, 0.58, 0.0),
-        tabs: &[(Page::CardGeneral, "General"), (Page::Music, "Music"), (Page::Focus, "Focus"), (Page::Todo, "To-do"), (Page::Calendar, "Calendar"), (Page::Clips, "Clipboard")],
+        tabs: &[
+            (Page::CardGeneral, "General"), (Page::Music, "Music"), (Page::Focus, "Focus"), (Page::Todo, "To-do"),
+            (Page::Calendar, "Calendar"), (Page::Clips, "Clipboard"), (Page::Shelf, "Shelf"),
+        ],
     },
     Section { name: "Pet", icon: &icons::PAW, tint: (0.93, 0.36, 0.6), tabs: &[(Page::Pet, "Pet")] },
     Section {
@@ -38,7 +41,7 @@ pub(super) const SECTIONS: [Section; 8] = [
     },
     Section {
         name: "General", icon: &icons::MIXER, tint: (0.45, 0.45, 0.5),
-        tabs: &[(Page::General, "General"), (Page::Keys, "Shortcuts")],
+        tabs: &[(Page::General, "General"), (Page::Launcher, "Launcher"), (Page::Keys, "Shortcuts")],
     },
 ];
 
@@ -83,7 +86,7 @@ mod tests {
             assert!(SECTIONS[section(*page)].tabs.iter().any(|t| t.0 == *page));
         }
         // All but the quick menu, the search, and the studio with its editor.
-        assert_eq!(all.len(), 22);
+        assert_eq!(all.len(), 24);
         assert!(SIDE_Y + SECTIONS.len() as f32 * TAB < SIZE.1);
     }
 

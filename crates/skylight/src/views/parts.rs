@@ -1,7 +1,7 @@
 //! Small animated parts shared by views.
 
 use crate::render::icons::{self, Icon};
-use crate::render::text::{style, Align};
+use crate::render::text::{style, Align, Style};
 use crate::sources::levels::BANDS;
 use crate::sources::media::Art;
 use crate::sources::plugins::Logo;
@@ -46,13 +46,27 @@ pub fn theme_tint() -> Option<(f32, f32, f32)> {
     }
 }
 
-/// What a card is called, at its top. Bolder in a theme with marks of its own.
+/// How the name of a card is written. Bolder in a theme with marks of its own.
+pub fn title_style() -> Style {
+    if theme_tint().is_some() { style(16.5, 800.0, Align::Left) } else { style(14.0, 650.0, Align::Left) }
+}
+
+/// What a card is called, at its top.
 pub fn title(c: &Canvas, text: &str, area: (f32, f32, f32, f32)) -> Result<()> {
-    let (size, heavy, ink) = match theme_tint() {
-        Some(tint) => (16.5, 800.0, c.color(tint, 1.0)?),
-        None => (14.0, 650.0, c.white(0.95)?),
+    let ink = match theme_tint() {
+        Some(tint) => c.color(tint, 1.0)?,
+        None => c.white(0.95)?,
     };
-    c.text.draw(c.dc, text, style(size, heavy, Align::Left), area, &ink)
+    c.text.draw(c.dc, text, title_style(), area, &ink)
+}
+
+/// The same, made smaller should it not fit.
+pub fn title_fit(c: &Canvas, text: &str, area: (f32, f32, f32, f32)) -> Result<()> {
+    let ink = match theme_tint() {
+        Some(tint) => c.color(tint, 1.0)?,
+        None => c.white(0.95)?,
+    };
+    c.text.draw(c.dc, text, c.text.fit(text, title_style(), area.2)?, area, &ink)
 }
 
 /// Rounded bar with a fill the compositor can move on its own.
@@ -169,6 +183,8 @@ pub struct Bars {
     pub root: ShapeVisual,
     bars: Vec<CompositionRoundedRectangleGeometry>,
     brush: CompositionColorBrush,
+    /// Heights they have, or are on the way to.
+    heights: std::cell::Cell<[f32; BANDS]>,
 }
 
 pub const BARS: (f32, f32) = (22.0, 20.0);
@@ -197,7 +213,7 @@ impl Bars {
             root.Shapes()?.Append(&shape)?;
             bars.push(bar);
         }
-        Ok(Self { root, bars, brush })
+        Ok(Self { root, bars, brush, heights: Default::default() })
     }
 
     pub fn tint(&self, ui: &Ui, to: (f32, f32, f32)) -> Result<()> {
@@ -208,13 +224,21 @@ impl Bars {
     }
 
     pub fn set(&self, ui: &Ui, levels: &[f32; BANDS]) -> Result<()> {
-        for (bar, level) in self.bars.iter().zip(levels) {
-            let a = ui.c.CreateVector2KeyFrameAnimation()?;
+        let mut heights = self.heights.get();
+        for (i, (bar, level)) in self.bars.iter().zip(levels).enumerate() {
             let height = BAR + (BARS.1 - BAR) * level;
-            a.InsertKeyFrame(1.0, Vector2 { x: BAR * ui.scale, y: height * ui.scale })?;
+            // Too little to be seen.
+            if ((height - heights[i]) * ui.scale).abs() < 0.3 {
+                continue;
+            }
+            heights[i] = height;
+            let to = Vector2 { x: BAR * ui.scale, y: height * ui.scale };
+            let a = ui.c.CreateVector2KeyFrameAnimation()?;
+            a.InsertKeyFrame(1.0, to)?;
             a.SetDuration(ms(60))?;
             bar.StartAnimation(&"Size".into(), &a)?;
         }
+        self.heights.set(heights);
         Ok(())
     }
 }

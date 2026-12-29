@@ -26,6 +26,8 @@ const READ: f32 = 190.0;
 /// Scrolling this far leads to the next card, and this soon to no further one.
 const TURN: f32 = 40.0;
 const REST: Duration = Duration::from_millis(350);
+/// How far the pointer may go while it is pressed, for a click.
+const STILL: f32 = 6.0;
 type Rgb = (f32, f32, f32);
 /// A box: x, y, width and height.
 type Area = (f32, f32, f32, f32);
@@ -40,6 +42,8 @@ struct Plan {
     lines: Vec<Area>,
     long: Option<Area>,
     buttons: Vec<Area>,
+    progress: Option<Area>,
+    badge: Option<Area>,
     tall: f32,
 }
 
@@ -52,12 +56,19 @@ fn plan(card: &Card, width: f32, long: f32) -> Plan {
         (TEXT, y - tall, wide, tall)
     };
     let name = row(17.0);
+    let badge = (!card.badge.is_empty()).then(|| (TEXT + wide - 90.0, name.1, 90.0, 17.0));
     let title = row(24.0);
     let text = (!card.text.is_empty()).then(|| row(21.0));
     let lines = card.lines.iter().map(|_| row(19.0)).collect();
     let long = (!card.long.is_empty()).then(|| {
         row(5.0);
         row(long.min(READ))
+    });
+    let progress = (card.progress >= 0.0).then(|| {
+        y += 6.0;
+        let a = (TEXT, y, wide, 8.0);
+        y += 14.0;
+        a
     });
     let mut buttons = vec![];
     if !card.actions.is_empty() {
@@ -71,7 +82,7 @@ fn plan(card: &Card, width: f32, long: f32) -> Plan {
         }
         y += BUTTON;
     }
-    Plan { name, title, text, lines, long, buttons, tall: y + FOOT }
+    Plan { name, title, text, lines, long, buttons, progress, badge, tall: y + FOOT }
 }
 
 fn inside(a: Area, x: f32, y: f32) -> bool {
@@ -127,6 +138,8 @@ struct Deck {
     now: String,
     /// The button that is held down: its plugin and id.
     held: Option<(String, String)>,
+    /// Where the card was pressed beside its buttons, and which one.
+    spot: Option<(String, f32, f32)>,
     /// How high the long text of the one on show is, and how far down it was scrolled.
     long: f32,
     read: f32,
@@ -201,7 +214,15 @@ impl Deck {
     /// True when a button is pressed.
     fn press(&mut self, width: f32, x: f32, y: f32) -> bool {
         self.held = self.button(width, x, y).map(|a| (self.now.clone(), a.id.clone()));
+        self.spot = self.held.is_none().then(|| (self.now.clone(), x, y));
         self.held.is_some()
+    }
+
+    /// The link of the card, if that was clicked and not a button or a swipe.
+    fn link(&mut self, x: f32, y: f32) -> Option<String> {
+        let (id, from_x, from_y) = self.spot.take()?;
+        let still = (x - from_x).hypot(y - from_y) < STILL;
+        self.card().filter(|c| still && id == self.now && !c.url.is_empty()).map(|c| c.url.clone())
     }
 
     /// The button that was clicked: pressed, and let go on it. Not one that a
@@ -247,7 +268,7 @@ impl Plugins {
             keys: vec![],
         };
         for _ in 0..ACTIONS {
-            me.keys.push(Bead::button(ui, &me.card.visual.cast()?)?);
+            me.keys.push(Bead::button(ui, &me.card.visual.cast()?, false)?);
         }
         for (layer, w) in [(&me.card, W), (&me.pill, COMPACT)] {
             layer.visual.SetOffset(ui.v3((left(w), 0.0)))?;
@@ -323,7 +344,15 @@ impl Plugins {
                     Some(logo) => parts::logo(ui, c, logo, at, 22.0)?,
                     None => tinted(c, glyph, at, 20.0, tint, 1.0)?,
                 }
-                let area = (PILL + 4.0, 0.0, COMPACT - PILL - 20.0, PILL);
+                let right = if !card.badge.is_empty() {
+                    let bw = c.text.width(&card.badge, style(12.0, 700.0, Align::Right))? + 6.0;
+                    let bx = COMPACT - 10.0 - bw;
+                    c.text.draw(c.dc, &card.badge, style(12.0, 700.0, Align::Right), (bx, 0.0, bw, PILL), &c.color(tint, 0.95)?)?;
+                    bx - 8.0
+                } else {
+                    COMPACT - 20.0
+                };
+                let area = (PILL + 4.0, 0.0, (right - (PILL + 4.0)).max(20.0), PILL);
                 c.text.draw(c.dc, &card.bar, style(14.0, 600.0, Align::Left), area, &c.white(0.95)?)
             }),
             Form::Expanded => {
@@ -368,6 +397,9 @@ impl Plugins {
                     let name = format!("{} \u{b7} {}", tr("Plugin"), card.name);
                     c.text.draw(c.dc, &name, style(12.0, 560.0, Align::Left), p.name, &c.white(0.5)?)?;
                     c.text.draw(c.dc, &card.title, style(16.0, 620.0, Align::Left), p.title, &c.white(1.0)?)?;
+                    if let Some(area) = p.badge {
+                        c.text.draw(c.dc, &card.badge, style(12.5, 700.0, Align::Right), area, &c.color(tint, 0.95)?)?;
+                    }
                     if let Some(area) = p.text {
                         c.text.draw(c.dc, &card.text, style(14.0, 500.0, Align::Left), area, &c.color(ink, 1.0)?)?;
                     }
@@ -378,6 +410,14 @@ impl Plugins {
                         c.text.page(c.dc, &card.long, BODY, area, self.deck.read, &c.white(0.85)?)?;
                         // Left of the dots.
                         thumb(c, area.1, area.3, self.deck.long, self.deck.read, size.0 - 6.0)?;
+                    }
+                    if let Some(area) = p.progress {
+                        // The number is at its end, not above it, where the text is.
+                        let long = area.2 - 44.0;
+                        c.pill((area.0, area.1, long, 6.0), &c.white(0.10)?);
+                        c.pill((area.0, area.1, (long * card.progress).max(6.0), 6.0), &c.color(tint, 0.9)?);
+                        let pct = format!("{}%", (card.progress * 100.0).round() as i32);
+                        c.text.draw(c.dc, &pct, style(11.0, 700.0, Align::Right), (area.0 + area.2 - 40.0, area.1 - 4.0, 40.0, 14.0), &c.white(0.72)?)?;
                     }
                     // Dots down the right side tell of the others.
                     if (2..=8).contains(&all.len()) {
@@ -444,10 +484,20 @@ impl Activity for Plugins {
             Pointer::Move => false,
             Pointer::Up => match self.deck.release(self.wide_card, x, y) {
                 Some((id, action)) => {
-                    plugins::click(&id, &action);
+                    let all = self.deck.card().map_or(&[][..], |c| &c.actions);
+                    match all.iter().find(|a| a.id == action && !a.url.is_empty()) {
+                        Some(link) => crate::launch::web(&link.url),
+                        None => plugins::click(&id, &action),
+                    }
                     true
                 }
-                None => false,
+                None => match self.deck.link(x, y) {
+                    Some(link) => {
+                        crate::launch::web(&link);
+                        true
+                    }
+                    None => false,
+                },
             },
         })
     }
@@ -486,7 +536,7 @@ mod tests {
     use super::*;
 
     fn card(title: &str, buttons: &[&str]) -> Card {
-        let actions = buttons.iter().map(|b| Action { id: b.to_string(), label: b.to_string() }).collect();
+        let actions = buttons.iter().map(|b| Action { id: b.to_string(), label: b.to_string(), url: String::new() }).collect();
         Card { title: title.into(), actions, ..Default::default() }
     }
 
@@ -542,6 +592,28 @@ mod tests {
         assert!(d.press(W, one.0, one.1));
         d.put("p", Some(card("t", &["delete"])));
         assert_eq!(d.release(W, one.0, one.1), None);
+    }
+
+    #[test]
+    fn a_link_opens_on_a_click_beside_the_buttons_only() {
+        let link = || Card { url: "https://a.com".into(), ..card("t", &["one"]) };
+        let mut d = deck(&[("p", link())]);
+        let (x, y) = middle(plan(d.card().unwrap(), W, 0.0).buttons[0]);
+        let mut click = |from: (f32, f32), to: (f32, f32)| {
+            d.press(W, from.0, from.1);
+            assert_eq!(d.release(W, to.0, to.1).is_some(), from == (x, y) && to == from);
+            d.link(to.0, to.1).is_some()
+        };
+        assert!(click((90.0, 30.0), (92.0, 31.0)));
+        // A swipe, a button, and a press that leaves one.
+        assert!(!click((90.0, 30.0), (150.0, 30.0)));
+        assert!(!click((x, y), (x, y)));
+        assert!(!click((x, y), (90.0, 30.0)));
+        // Let go without a press here.
+        assert_eq!(d.link(90.0, 30.0), None);
+        d.put("p", Some(card("t", &[])));
+        d.press(W, 90.0, 30.0);
+        assert_eq!(d.link(90.0, 30.0), None);
     }
 
     #[test]

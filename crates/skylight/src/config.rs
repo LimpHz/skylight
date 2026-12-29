@@ -120,6 +120,12 @@ pub struct Config {
     pub theme: Theme,
     /// Stable ID of the active custom theme, or None when using a built-in preset.
     pub active_custom: Option<String>,
+    /// Take the island outline and light colour from the playing song's album cover.
+    pub cover_colours: bool,
+    /// Subtly tint the island background using the playing song's album cover.
+    pub cover_tint: bool,
+    /// Strength of the dynamic album-cover background tint in percent (0–100).
+    pub cover_tint_strength: u32,
     /// Hangs from the edge of the screen instead of floating below it.
     pub notch: bool,
     /// In the notch style on a Mac with a camera housing, the closed bar has a
@@ -188,6 +194,8 @@ pub struct Config {
     pub agent: bool,
     /// Ask on the island before each command of that tool.
     pub commands: bool,
+    /// Keep the fourth AI tool connected, or ask before connecting it.
+    pub plugged: bool,
     /// AI usage in the bar at all.
     pub usage: bool,
     /// Open when the user signs in. The installer goes by this.
@@ -209,11 +217,29 @@ pub struct Config {
     pub todo_card: bool,
     /// The card with the month is on the island.
     pub calendar_card: bool,
+    /// With both on, the to-do is beside the month on one card.
+    pub todo_beside: bool,
     /// The card with what was copied is on the island. Without it, nobody looks
     /// at the clipboard.
     pub clip_card: bool,
     /// What is pinned there is saved.
     pub clip_save: bool,
+    /// The island opens for files and links that are dragged, and keeps what is
+    /// dropped on it.
+    pub shelf: bool,
+    /// Files that are copied go there too. Without it, the shelf does not look
+    /// at the clipboard.
+    pub shelf_copies: bool,
+    /// Websites of links on it are asked for their icon.
+    pub shelf_icons: bool,
+    /// A phone on the same network can be connected, to send files.
+    pub shelf_phone: bool,
+    /// Where those go. Empty for a folder in the downloads.
+    pub phone_folder: String,
+    /// The launcher is one of the cards to swipe to. It can be opened without that.
+    pub launcher_card: bool,
+    /// Ids of the apps that are pinned there, in their order.
+    pub launcher_pins: Vec<String>,
     /// An emoji, or the path of a picture, shown on the bar. Empty for none.
     pub bar_icon: String,
     /// AI usage and work in progress on the closed island.
@@ -227,9 +253,9 @@ pub struct Config {
     /// Tasks left, while the to-do card is on.
     pub bar_tasks: bool,
     /// Keyboard shortcuts on or off, and what they are: open, next player,
-    /// play or pause, what was copied.
+    /// play or pause, what was copied, the launcher.
     pub shortcuts: bool,
-    pub keys: [String; 4],
+    pub keys: [String; 5],
     /// Interface language: English until another is picked; `system` follows the desktop.
     pub lang: Lang,
     /// Installed font family to use instead of the bundled one.
@@ -278,12 +304,12 @@ fn take_over(old: &Path, new: &Path) -> std::io::Result<()> {
 
 impl Default for Config {
     fn default() -> Self {
-        Self { theme: Theme::default(), active_custom: None, notch: false, notch_split: false, split_long: false, settings_black: 100, fullscreen: false,
+        Self { theme: Theme::default(), active_custom: None, cover_colours: false, cover_tint: false, cover_tint_strength: crate::theme::COVER_TINT_DEFAULT, notch: false, notch_split: false, split_long: false, settings_black: 100, fullscreen: false,
             // A Mac keeps the island below the camera or the menu bar, where an
             // app window is nearly always under it.
             hide: if cfg!(target_os = "macos") { Hide::Off } else { Hide::Apps }, edge: true, alerts: true, motion: Motion::Windows, stretchy: true, single: true, continue_where_left_off: false, last_card: None, power: true, devices: true, low: 20, memory: Memory::Open, pet: None, pet_names: vec![], visits: true, visit_minutes: 45, visit_done: false, visit_notice: false,
-            hide_when_idle: false, wide: true, lyrics: true, lyrics_beside: false, replies: true, steps: true, step_files: true, private: false, updates: true, calls: true, numbers: true, offered: false, hooked: true, logged: true, agent: true, commands: false, usage: true, startup: true, focus: 25, rest: 5, quiet_break: false, focus_card: true, todo_card: false, calendar_card: true, clip_card: false, clip_save: false, plugin_news: true, plugin_auto: false, bar_icon: String::new(), bar_ai: true, bar_date: false, bar_clock: false, bar_battery: false, bar_tasks: false, shortcuts: true,
-            keys: ["Ctrl+Alt+I", "Ctrl+Alt+M", "Ctrl+Alt+P", "Ctrl+Alt+H"].map(Into::into), lang: Lang::default(), font: None, favourite: None, notify: vec![], looks: vec![], discord_app: String::new(),
+            hide_when_idle: false, wide: true, lyrics: true, lyrics_beside: false, replies: true, steps: true, step_files: true, private: false, updates: true, calls: true, numbers: true, offered: false, hooked: true, logged: true, agent: true, commands: false, plugged: true, usage: true, startup: true, focus: 25, rest: 5, quiet_break: false, focus_card: true, todo_card: false, calendar_card: true, todo_beside: true, clip_card: false, clip_save: false, shelf: true, shelf_copies: false, shelf_icons: true, shelf_phone: false, phone_folder: String::new(), launcher_card: true, launcher_pins: vec![], plugin_news: true, plugin_auto: false, bar_icon: String::new(), bar_ai: true, bar_date: false, bar_clock: false, bar_battery: false, bar_tasks: false, shortcuts: true,
+            keys: ["Ctrl+Alt+I", "Ctrl+Alt+M", "Ctrl+Alt+P", "Ctrl+Alt+H", "Ctrl+Alt+K"].map(Into::into), lang: Lang::default(), font: None, favourite: None, notify: vec![], looks: vec![], discord_app: String::new(),
             github: false, github_checks: true, github_review_requests: true, github_reviews: true, github_merges: true }
     }
 }
@@ -546,6 +572,15 @@ impl Config {
                 "theme_tree" => c.theme.tree = on,
                 "theme_ribbon" => c.theme.ribbon = on,
                 "theme_angel" => c.theme.angel = on,
+                "cover_colours" => c.cover_colours = on,
+                "cover_tint" => c.cover_tint = on,
+                "cover_tint_strength" => {
+                    c.cover_tint_strength = value
+                        .trim()
+                        .parse::<i64>()
+                        .map(|v| v.clamp(0, 100) as u32)
+                        .unwrap_or(crate::theme::COVER_TINT_DEFAULT);
+                }
                 "theme_kit" => c.theme.kit = Kit::ALL.into_iter().find(|k| kit_name(*k) == value),
                 "notch" => c.notch = on,
                 "notch_split" => c.notch_split = on,
@@ -606,6 +641,7 @@ impl Config {
                 "logged_ai_tool" => c.logged = on,
                 "third_ai_tool" => c.agent = on,
                 "third_ai_tool_commands" => c.commands = on,
+                "fourth_ai_tool" => c.plugged = on,
                 "usage" => c.usage = on,
                 "start_with_windows" => c.startup = on,
                 "usage_percent" => c.numbers = on,
@@ -619,8 +655,16 @@ impl Config {
                 "last_card" => c.last_card = (value != "none").then(|| value.into()),
                 "todo_on_island" => c.todo_card = on,
                 "calendar_on_island" => c.calendar_card = on,
+                "todo_beside_calendar" => c.todo_beside = on,
                 "clipboard_on_island" => c.clip_card = on,
                 "clipboard_save_pinned" => c.clip_save = on,
+                SHELF => c.shelf = on,
+                "shelf_copied_files" => c.shelf_copies = on,
+                "shelf_website_icons" => c.shelf_icons = on,
+                "shelf_from_phone" => c.shelf_phone = on,
+                "shelf_phone_folder" => c.phone_folder = value.into(),
+                "launcher_on_island" => c.launcher_card = on,
+                "launcher_pinned" => c.launcher_pins = value.split('|').map(|id| id.trim().to_string()).filter(|id| !id.is_empty()).collect(),
                 "plugin_updates" => c.plugin_news = on,
                 "plugins_update_themselves" => c.plugin_auto = on,
                 "bar_icon" => c.bar_icon = value.into(),
@@ -634,6 +678,7 @@ impl Config {
                 "key_next_player" => c.keys[1] = value.into(),
                 "key_play" => c.keys[2] = value.into(),
                 "key_clipboard" => c.keys[3] = value.into(),
+                "key_launcher" => c.keys[4] = value.into(),
                 "language" => c.lang = Lang::from_code(value),
                 "font" => c.font = (!value.is_empty()).then(|| value.into()),
                 "favourite" => c.favourite = (!value.is_empty()).then(|| value.into()),
@@ -661,7 +706,7 @@ impl Config {
                 },
             }
         }
-        c.theme = c.theme.tidy();
+        c.theme = c.theme.tidy().renewed();
         c
     }
 
@@ -711,6 +756,12 @@ impl Config {
              theme_ribbon = {}\n\
              # Wings at the sides, with a pearly inside.\n\
              theme_angel = {}\n\
+             # Take the outline and light colour from the playing song's album cover.\n\
+             cover_colours = {}\n\
+             # Subtly tint the island background using the playing song's album cover.\n\
+             cover_tint = {}\n\
+             # Strength of the dynamic album-cover background tint, from 0 to 100.\n\
+             cover_tint_strength = {}\n\
              # Size of the corners, and their style: round, cut, slash, backslash, sharp, hex or bracket.\n\
              theme_corners = {}\n\
              theme_corner_style = {}\n\
@@ -764,7 +815,7 @@ impl Config {
                 Back::Glass => "glass",
                 Back::Picture => "picture",
             },
-            hex(t.tint), t.cover, t.blur, t.vivid, t.edge, t.shine, hex(t.line), t.pen, yes(t.snow), yes(t.tree), yes(t.ribbon), yes(t.angel), t.round, corner_name(t.corner),
+            hex(t.tint), t.cover, t.blur, t.vivid, t.edge, t.shine, hex(t.line), t.pen, yes(t.snow), yes(t.tree), yes(t.ribbon), yes(t.angel), yes(self.cover_colours), yes(self.cover_tint), self.cover_tint_strength, t.round, corner_name(t.corner),
             t.kit.map_or("", kit_name),
             t.kept.map_or(String::new(), |(corner, size)| format!("{} {size}", corner_name(corner))),
             pictures,
@@ -818,6 +869,8 @@ impl Config {
              third_ai_tool = {}\n\
              # Ask on the island before each of its commands (change in the settings window).\n\
              third_ai_tool_commands = {}\n\
+             # Show the fourth AI tool, and connect to it (turn on in the settings window).\n\
+             fourth_ai_tool = {}\n\
              # Show AI usage in the bar. Finished work and requests still appear.\n\
              usage = {}\n\
              # AI usage in the bar as numbers instead of circles.\n\
@@ -838,10 +891,24 @@ impl Config {
              todo_on_island = {}\n\
              # The card with the month on the island.\n\
              calendar_on_island = {}\n\
+             # With both, one card with the month and the tasks side by side.\n\
+             todo_beside_calendar = {}\n\
              # What was copied lately, in memory only. Pinned ones can be saved in the folder\n\
              # clipboard, beside this file.\n\
              clipboard_on_island = {}\n\
              clipboard_save_pinned = {}\n\
+             # Open for files and links that are dragged, and keep what is dropped on the island,\n\
+             # until it closes. Files that are copied can go there too. For links, their website is\n\
+             # asked for its icon. A phone on the same network can send files, once it is let in.\n\
+             # They go to this folder, or to one in your downloads.\n\
+             {SHELF} = {}\n\
+             shelf_copied_files = {}\n\
+             shelf_website_icons = {}\n\
+             shelf_from_phone = {}\n\
+             shelf_phone_folder = {}\n\
+             # The installed apps as a card to swipe to, and the ids of those pinned there.\n\
+             launcher_on_island = {}\n\
+             launcher_pinned = {}\n\
              # Once a day, look for new versions of plugins that were installed from the list.\n\
              plugin_updates = {}\n\
              plugins_update_themselves = {}\n\
@@ -858,6 +925,7 @@ impl Config {
              key_next_player = {}\n\
              key_play = {}\n\
              key_clipboard = {}\n\
+             key_launcher = {}\n\
              # Interface language: system or a language code/alias (such as en, km, tr, zh-CN, or legacy names).\n\
              language = {}\n\
              # Name of an installed font, or empty for the built-in one.\n\
@@ -892,9 +960,10 @@ impl Config {
             yes(self.logged),
             yes(self.agent),
             yes(self.commands),
+            yes(self.plugged),
             yes(self.usage),
-            yes(self.numbers), yes(self.calls), yes(self.offered), self.focus, self.rest, yes(self.quiet_break), yes(self.focus_card), yes(self.continue_where_left_off), self.last_card.as_deref().unwrap_or("none"), yes(self.todo_card), yes(self.calendar_card), yes(self.clip_card), yes(self.clip_save), yes(self.plugin_news), yes(self.plugin_auto), self.bar_icon, yes(self.bar_ai), yes(self.bar_date), yes(self.bar_clock), yes(self.bar_battery), yes(self.bar_tasks), yes(self.shortcuts),
-            self.keys[0], self.keys[1], self.keys[2], self.keys[3],
+            yes(self.numbers), yes(self.calls), yes(self.offered), self.focus, self.rest, yes(self.quiet_break), yes(self.focus_card), yes(self.continue_where_left_off), self.last_card.as_deref().unwrap_or("none"), yes(self.todo_card), yes(self.calendar_card), yes(self.todo_beside), yes(self.clip_card), yes(self.clip_save), yes(self.shelf), yes(self.shelf_copies), yes(self.shelf_icons), yes(self.shelf_phone), self.phone_folder, yes(self.launcher_card), self.launcher_pins.join(" | "), yes(self.plugin_news), yes(self.plugin_auto), self.bar_icon, yes(self.bar_ai), yes(self.bar_date), yes(self.bar_clock), yes(self.bar_battery), yes(self.bar_tasks), yes(self.shortcuts),
+            self.keys[0], self.keys[1], self.keys[2], self.keys[3], self.keys[4],
             self.lang.code(),
             self.font.as_deref().unwrap_or(""),
             self.favourite.as_deref().unwrap_or(""),
@@ -1320,13 +1389,17 @@ fn look_text((name, (thing, tone)): &(String, (Thing, Tone))) -> String {
     format!("{shape} {} {}", format!("{tone:?}").to_lowercase(), name.replace(['|', '\n', '\r'], " ").trim())
 }
 
+/// What the shelf is called in the file. Before it was there on Linux and macOS,
+/// "no" was written for it there without anyone choosing that.
+const SHELF: &str = if cfg!(windows) { "shelf" } else { "shelf_opens" };
+
 fn valid_value(key: &str, value: &str) -> bool {
     const BOOLS: &[&str] = &[
-        "theme_snow", "theme_tree", "notch", "notch_split", "split_long", "show_in_fullscreen", "stretchy", "swipe_moves_one", "continue_where_left_off",
+        "theme_snow", "theme_tree", "cover_colours", "cover_tint", "notch", "notch_split", "split_long", "show_in_fullscreen", "stretchy", "swipe_moves_one", "continue_where_left_off",
         "top_edge", "alerts_while_hidden", "power_alerts", "bluetooth_alerts", "hide_when_idle", "wide", "lyrics", "lyrics_beside",
-        "replies", "ai_steps", "ai_step_files", "private", "connect_ai_tool", "logged_ai_tool", "third_ai_tool", "third_ai_tool_commands", "usage",
+        "replies", "ai_steps", "ai_step_files", "private", "connect_ai_tool", "logged_ai_tool", "third_ai_tool", "third_ai_tool_commands", "fourth_ai_tool", "usage",
         "start_with_windows", "usage_percent", "calls", "voice_chat_offered", "pause_music_on_break", "focus_on_island",
-        "todo_on_island", "calendar_on_island", "clipboard_on_island", "clipboard_save_pinned", "plugin_updates", "plugins_update_themselves", "bar_ai", "bar_date", "bar_clock", "bar_battery", "bar_tasks", "shortcuts", "look_for_updates", "pet_visits", "pet_after_ai", "pet_after_notifications",
+        "todo_on_island", "calendar_on_island", "todo_beside_calendar", "clipboard_on_island", "clipboard_save_pinned", SHELF, "shelf_copied_files", "shelf_website_icons", "shelf_from_phone", "launcher_on_island", "plugin_updates", "plugins_update_themselves", "bar_ai", "bar_date", "bar_clock", "bar_battery", "bar_tasks", "shortcuts", "look_for_updates", "pet_visits", "pet_after_ai", "pet_after_notifications",
         "todo_on_island", "bar_ai", "bar_date", "bar_clock", "bar_battery", "bar_tasks", "shortcuts",
         "github_alerts", "github_checks", "github_review_requests", "github_reviews", "github_merges",
     ];
@@ -1342,6 +1415,7 @@ fn valid_value(key: &str, value: &str) -> bool {
         "animations" => matches!(value, "windows" | "on" | "off"),
         "low_battery" | "settings_black" | "pet_minutes" | "focus_minutes" | "break_minutes" => value.parse::<u32>().is_ok(),
         "last_card" => matches!(value, "music" | "ai" | "notice" | "status" | "call" | "run" | "connect" | "focus" | "todo" | "calendar" | "clips" | "memory" | "plugin" | "update" | "pet" | "reminder" | "none"),
+        "cover_tint_strength" => value.trim().parse::<i64>().is_ok(),
         "memory" => matches!(value, "off" | "open" | "bar"),
         "pet" => matches!(value, "no" | "off") || Animal::named(value).is_some(),
         "language" => crate::i18n::valid_code(value),
@@ -1418,6 +1492,9 @@ mod tests {
                 ..Default::default()
             },
             active_custom: Some("ct-42".into()),
+            cover_colours: true,
+            cover_tint: true,
+            cover_tint_strength: 55,
             notch: true,
             notch_split: true,
             split_long: true,
@@ -1454,6 +1531,7 @@ mod tests {
             logged: false,
             agent: false,
             commands: true,
+            plugged: false,
             usage: false,
             startup: false,
             offered: true,
@@ -1463,8 +1541,16 @@ mod tests {
             focus_card: false,
             todo_card: true,
             calendar_card: false,
+            todo_beside: false,
             clip_card: true,
             clip_save: true,
+            shelf: false,
+            shelf_copies: true,
+            shelf_icons: false,
+            shelf_phone: true,
+            phone_folder: "D:\\From = my phone".into(),
+            launcher_card: false,
+            launcher_pins: vec!["Maker.App_1ab2!App".into(), "{6D8}\\Some App\\a = b.exe".into()],
             plugin_news: false,
             plugin_auto: true,
             bar_icon: "\u{1f338}".into(),
@@ -1474,7 +1560,7 @@ mod tests {
             bar_battery: true,
             bar_tasks: true,
             shortcuts: false,
-            keys: ["Win+F5".into(), String::new(), "Ctrl+Alt+P".into(), "Win+C".into()],
+            keys: ["Win+F5".into(), String::new(), "Ctrl+Alt+P".into(), "Win+C".into(), "Win+K".into()],
             lang: Lang::Code("zh-CN"),
             font: Some("Some Font".into()),
             continue_where_left_off: true,
@@ -2491,7 +2577,10 @@ mod tests {
         // earlier partial file.
         send.send(Err(notify::Error::generic("os watcher hiccup"))).unwrap();
         thread::sleep(Duration::from_millis(20));
-        fs::write(&target, "wide = no\n").unwrap();
+        // In one step, as it may be read at any time.
+        let whole = base.join("whole.txt");
+        fs::write(&whole, "wide = no\n").unwrap();
+        fs::rename(&whole, &target).unwrap();
         let (text, _) = done_rx.recv_timeout(Duration::from_secs(2)).unwrap();
         assert_eq!(text, "wide = no\n");
         assert_eq!(watcher.watch_calls.load(Ordering::SeqCst), 2);
@@ -2499,5 +2588,100 @@ mod tests {
         drop(send);
         handle.join().unwrap();
         fs::remove_dir_all(&base).unwrap();
+    }
+
+    #[test]
+    fn cover_colours_defaults_off_persists_and_preserves_theme_line() {
+        let mut cfg = Config::default();
+        assert!(!cfg.cover_colours);
+        cfg.theme.line = [12, 34, 56];
+        let text = cfg.text();
+        assert!(text.contains("cover_colours = no\n"));
+        assert!(text.contains("theme_line_colour = #0c2238\n"));
+
+        cfg.cover_colours = true;
+        let saved = cfg.text();
+        assert!(saved.contains("cover_colours = yes\n"));
+        assert!(saved.contains("theme_line_colour = #0c2238\n"));
+
+        let parsed = Config::parse(&saved);
+        assert!(parsed.cover_colours);
+        assert_eq!(parsed.theme.line, [12, 34, 56]);
+
+        // Invalid boolean value must not overwrite existing state.
+        let mut invalid = saved.replace("cover_colours = yes", "cover_colours = maybe");
+        invalid.push('\n');
+        assert!(!Config::parse(&invalid).cover_colours);
+    }
+
+    #[test]
+    fn cover_tint_defaults_off_persists_independently_and_preserves_theme_tint() {
+        let mut cfg = Config::default();
+        assert!(!cfg.cover_tint);
+        assert_eq!(cfg.cover_tint_strength, 20);
+        cfg.theme.tint = [10, 18, 48];
+        cfg.theme.line = [12, 34, 56];
+
+        let text = cfg.text();
+        assert!(text.contains("cover_tint = no\n"));
+        assert!(text.contains("cover_tint_strength = 20\n"));
+        assert!(text.contains("theme_colour = #0a1230\n"));
+        assert!(text.contains("theme_line_colour = #0c2238\n"));
+
+        // Persists independently while cover_colours remains disabled.
+        cfg.cover_tint = true;
+        cfg.cover_tint_strength = 65;
+        let saved = cfg.text();
+        assert!(saved.contains("cover_colours = no\n"));
+        assert!(saved.contains("cover_tint = yes\n"));
+        assert!(saved.contains("cover_tint_strength = 65\n"));
+        assert!(saved.contains("theme_colour = #0a1230\n"));
+        assert!(saved.contains("theme_line_colour = #0c2238\n"));
+
+        let parsed = Config::parse(&saved);
+        assert!(!parsed.cover_colours);
+        assert!(parsed.cover_tint);
+        assert_eq!(parsed.cover_tint_strength, 65);
+        assert_eq!(parsed.theme.tint, [10, 18, 48]);
+        assert_eq!(parsed.theme.line, [12, 34, 56]);
+
+        // Turning cover_tint off keeps the selected intensity.
+        let mut disabled = parsed;
+        disabled.cover_tint = false;
+        let disabled_parsed = Config::parse(&disabled.text());
+        assert!(!disabled_parsed.cover_tint);
+        assert_eq!(disabled_parsed.cover_tint_strength, 65);
+
+        // Existing config files without cover_tint or cover_tint_strength use safe defaults.
+        let legacy: String = saved
+            .lines()
+            .filter(|l| !l.starts_with("cover_tint =") && !l.starts_with("cover_tint_strength ="))
+            .collect::<Vec<_>>()
+            .join("\n")
+            + "\n";
+        let legacy_parsed = Config::parse(&legacy);
+        assert!(!legacy_parsed.cover_tint);
+        assert_eq!(legacy_parsed.cover_tint_strength, 20);
+
+        // Out-of-range integer values clamp to 0–100; non-numeric values fall back to 20.
+        assert!(valid_value("cover_tint_strength", "0"));
+        assert!(valid_value("cover_tint_strength", "100"));
+        assert!(valid_value("cover_tint_strength", "150"));
+        assert!(valid_value("cover_tint_strength", "-10"));
+        assert!(!valid_value("cover_tint_strength", "abc"));
+        let over = saved.replace("cover_tint_strength = 65", "cover_tint_strength = 150");
+        assert_eq!(Config::parse(&over).cover_tint_strength, 100);
+        let under = saved.replace("cover_tint_strength = 65", "cover_tint_strength = -10");
+        assert_eq!(Config::parse(&under).cover_tint_strength, 0);
+        let bad_num = saved.replace("cover_tint_strength = 65", "cover_tint_strength = abc");
+        assert_eq!(Config::parse(&bad_num).cover_tint_strength, 20);
+
+        // Invalid boolean value is rejected by validation and leaves the setting off.
+        assert!(!valid_value("cover_tint", "maybe"));
+        assert!(valid_value("cover_tint", "yes"));
+        assert!(valid_value("cover_tint", "no"));
+        let mut invalid = saved.replace("cover_tint = yes", "cover_tint = maybe");
+        invalid.push('\n');
+        assert!(!Config::parse(&invalid).cover_tint);
     }
 }

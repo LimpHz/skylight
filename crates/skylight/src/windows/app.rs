@@ -218,6 +218,18 @@ unsafe extern "system" fn input_proc(h: HWND, m: u32, w: WPARAM, l: LPARAM) -> L
             a.look()?;
             a.refresh()
         }),
+        #[cfg(windows)]
+        WM_POWERBROADCAST if w.0 as u32 == PBT_POWERSETTINGCHANGE && unsafe { power::dark(l) }.is_some() => {
+            let dark = unsafe { power::dark(l) } == Some(true);
+            with(|a| a.sleeps(dark, a.locked))
+        }
+        // Also sent when someone else signs in, which changes nothing here.
+        #[cfg(windows)]
+        WM_WTSSESSION_CHANGE => match w.0 as u32 {
+            WTS_SESSION_LOCK => with(|a| a.sleeps(a.dark, true)),
+            WTS_SESSION_UNLOCK => with(|a| a.sleeps(a.dark, false)),
+            _ => None,
+        },
         WM_POWERBROADCAST if matches!(w.0 as u32, PBT_POWERSETTINGCHANGE | PBT_APMPOWERSTATUSCHANGE) => with(App::powered),
         WM_DISPLAYCHANGE | WM_DPICHANGED | WM_POWERBROADCAST => with(App::display_changed),
         WM_CHAR => with(|a| a.typed(w.0 as u16)),
@@ -292,11 +304,18 @@ unsafe extern "system" fn adjust_proc(h: HWND, m: u32, w: WPARAM, l: LPARAM) -> 
             return LRESULT(if free == Some(true) { HTCAPTION } else { HTCLIENT } as isize);
         }
         #[cfg(windows)]
-        WM_MOVE | WM_SIZE => {
+        WM_WINDOWPOSCHANGED => {
             unsafe { crate::settings::follow(h) };
-            with(|a| { a.watch_settings(); Ok(()) })
+            // It makes the two below from this.
+            return unsafe { DefWindowProcW(h, m, w, l) };
         }
+        #[cfg(windows)]
+        WM_MOVE | WM_SIZE => with(|a| { a.watch_settings(); Ok(()) }),
         WM_ACTIVATE if w.0 & 0xffff != 0 => {
+            // Others may have come between it and its shadow, as when all windows
+            // are brought back at once.
+            #[cfg(windows)]
+            unsafe { crate::settings::follow(h) };
             let _ = with(|a| { a.glance(); a.returned() });
             return unsafe { DefWindowProcW(h, m, w, l) };
         }

@@ -43,6 +43,14 @@ const HIDING: [Hide; 3] = [Hide::Off, Hide::Apps, Hide::Always];
 const MEMORY: [Shown; 3] = [Shown::Off, Shown::Open, Shown::Bar];
 const SPONSOR: &str = "https://github.com/sponsors/COPPSARY";
 
+/// Whether the to-do and the calendar share a card. Only a choice with both on.
+fn cards(c: &Config) -> Option<Item> {
+    (c.todo_card && c.calendar_card).then(|| Item::Choice {
+        label: tr("To-do and calendar"), note: tr("Side by side on one card, or each on its own").into(),
+        options: vec![tr("One card"), tr("Two cards")], at: Some(!c.todo_beside as usize), what: Which::Cards,
+    })
+}
+
 fn switch(label: &str, on: bool, pick: Pick) -> Row {
     Row::new(label, End::Switch(on), pick)
 }
@@ -151,7 +159,8 @@ impl App {
         match i {
             0 => self.config.hooked = on,
             1 => self.config.logged = on,
-            _ => self.config.agent = on,
+            2 => self.config.agent = on,
+            _ => self.config.plugged = on,
         }
         if i == 0 {
             ai::recall();
@@ -193,6 +202,8 @@ impl App {
                         // It runs nothing of others until the user agrees.
                         (_, true, _) if i == 1 => tr("On. To answer it here, type /hooks in it and trust Skylight"),
                         (_, true, false) if i == 2 => tr("On. Appears after your next message"),
+                        // It loads plugins only as it starts.
+                        (_, true, false) if i == 3 => tr("On. Appears after you restart it"),
                         (_, true, false) => tr("On. Appears after your next message in a terminal"),
                         (_, true, true) => tr_ctx("On", "ai"),
                     };
@@ -301,9 +312,15 @@ impl App {
             more(tr("AI tools"), Page::Ai),
             more(tr("Notifications"), Page::System),
             more(tr("Calls"), Page::Talk),
+            Row::new(tr("App launcher"), End::More, Pick::Launcher),
+        ];
+        if self.config.shelf && self.config.shelf_phone {
+            rows.push(Row::new(tr("Connect a phone"), End::More, Pick::DialPhone));
+        }
+        rows.extend([
             Row::new(tr("All settings"), End::More, Pick::Window),
             Row::new(tr("Quit"), End::Nothing, Pick::Quit),
-        ];
+        ]);
         rows.splice(0..0, self.update_row());
         rows
     }
@@ -390,6 +407,21 @@ impl App {
                 items.push(slide(tr("Hue"), "\u{b0}", (0, 360), (line * 360.0).round() as u32, Slide::LineHue));
                 items.push(slide(tr("Richness"), "%", (0, 100), (rich * 100.0).round() as u32, Slide::LineRich));
                 items.push(slide(tr("Light from above"), "%", (0, 100), t.shine, Slide::Shine));
+                items.push(on(
+                    tr("Colours from album cover"),
+                    c.cover_colours,
+                    Pick::CoverColours,
+                    tr("Follows the current song's cover on the outline and light"),
+                ));
+                items.push(on(
+                    tr("Dynamic background tint"),
+                    c.cover_tint,
+                    Pick::CoverTint,
+                    tr("Tint the island background using the album cover's colours."),
+                ));
+                if c.cover_tint {
+                    items.push(slide(tr("Tint intensity"), "%", (0, 100), c.cover_tint_strength, Slide::CoverTintStrength));
+                }
             }
             Page::Extras => {
                 items.push(Item::Head(tr("Christmas")));
@@ -640,12 +672,19 @@ impl App {
             Page::Todo => {
                 let add = if c.notch { tr("Add to notch") } else { tr("Add to island") };
                 let card = switch(add, c.todo_card, Pick::Todo);
-                items.push(Item::Row(card.note(tr("Swipe sideways on the open card to find it, then type a task").into())));
+                let note = if c.calendar_card && c.todo_beside {
+                    tr("It shows beside the month, on the Calendar card")
+                } else {
+                    tr("Swipe sideways on the open card to find it, then type a task")
+                };
+                items.push(Item::Row(card.note(note.into())));
+                items.extend(cards(c));
             }
             Page::Calendar => {
                 let add = if c.notch { tr("Add to notch") } else { tr("Add to island") };
                 let card = switch(add, c.calendar_card, Pick::Calendar);
                 items.push(Item::Row(card.note(tr("Swipe sideways on the open card to find it, or click the date on the bar").into())));
+                items.extend(cards(c));
             }
             Page::Clips => {
                 let add = if c.notch { tr("Add to notch") } else { tr("Add to island") };
@@ -657,6 +696,31 @@ impl App {
                 items.push(on(tr("Save pinned ones"), c.clip_save, Pick::ClipSave, &fill(note, &[("path", &folder.display())])));
                 items.push(Item::Row(Row::new(tr("Clear everything"), End::Nothing, Pick::ClipClear).note(tr("Also pinned and saved ones").into())));
                 items.push(Item::Hint(tr("The rest is only in memory, and gone when Skylight closes. What a password manager marks as secret is left out. Nothing is sent anywhere").into()));
+            }
+            Page::Shelf => {
+                let card = switch(tr("Open when I drag files or links"), c.shelf, Pick::Shelf);
+                items.push(Item::Row(card.note(tr("Drop them on the island, and drag them out where you need them").into())));
+                if c.shelf {
+                    items.push(on(tr("Keep files that I copy too"), c.shelf_copies, Pick::ShelfCopies, tr("Whenever you copy or cut files in another app")));
+                    items.push(on(tr("Show icons of websites"), c.shelf_icons, Pick::ShelfIcons, tr("Asks the website of a link for its icon. It is told nothing else")));
+                    items.push(on(tr("Connect a phone"), c.shelf_phone, Pick::ShelfPhone, tr("To send files here over your own network. It scans a code on the shelf")));
+                    if c.shelf_phone {
+                        let folder = crate::sources::phone::folder(&c.phone_folder);
+                        let note = trouble.unwrap_or_else(|| folder.display().to_string());
+                        items.push(Item::Row(Row::new(tr("Save its files to"), End::More, Pick::PhoneFolder).note(note)));
+                        if !c.phone_folder.is_empty() {
+                            items.push(Item::Row(Row::new(tr("Save them to your downloads again"), End::Nothing, Pick::PhoneHome)));
+                        }
+                    }
+                }
+                items.push(Item::Hint(tr("Files stay where they are, and are only ever copied. All of it is forgotten when Skylight closes").into()));
+            }
+            Page::Launcher => {
+                let add = if c.notch { tr("Add to notch") } else { tr("Add to island") };
+                let card = switch(add, c.launcher_card, Pick::LauncherCard);
+                items.push(Item::Row(card.note(tr("Swipe sideways on the open card to find it").into())));
+                items.push(Item::Row(Row::new(tr("App launcher"), End::More, Pick::Launcher).note(c.keys[4].clone())));
+                items.push(Item::Hint(tr("Point at an app there and click its pin to keep it in front").into()));
             }
             Page::Plugins => {
                 let plain = |label: &str, note: &str| Item::Row(Row { label: label.into(), note: note.into(), end: End::Nothing, pick: None });
@@ -747,10 +811,9 @@ impl App {
                 let note = if self.taken.is_empty() { String::new() } else { fill(tr("{} in use elsewhere"), &[("", &self.taken.join(", "))]) };
                 items.push(on(tr("Keyboard shortcuts"), c.shortcuts, Pick::Keys, &note));
                 items.push(Item::Head(tr("Click one, then press the keys. Backspace removes it")));
-                let labels = [tr("Open or close"), tr("Next player"), tr("Play or pause"), tr("Open the clipboard")];
-                // The last one does nothing without its card.
-                let count = labels.len() - usize::from(!c.clip_card);
-                for (which, label) in labels.into_iter().take(count).enumerate() {
+                let labels = [tr("Open or close"), tr("Next player"), tr("Play or pause"), tr("Open the clipboard"), tr("App launcher")];
+                // The clipboard's does nothing without its card.
+                for (which, label) in labels.into_iter().enumerate().filter(|(which, _)| *which != 3 || c.clip_card) {
                     items.push(Item::Key { label, value: c.keys[which].clone(), which });
                 }
             }
@@ -949,6 +1012,11 @@ impl App {
         self.fill_settings(Some(Page::Talk), None)
     }
 
+    /// Shows the apps that are installed, ready to search.
+    fn open_launcher(&mut self) -> Result<()> {
+        self.key(5)
+    }
+
     pub(super) fn open_settings(&mut self, page: Page) -> Result<()> {
         match &self.settings {
             Some(s) => s.front(),
@@ -970,7 +1038,11 @@ impl App {
     pub(super) fn watch_settings(&mut self) {
         let area = self.settings.as_ref().filter(|_| self.config.settings_black < 100 && !behind::hides()).and_then(|s| s.frame.area());
         if area.is_some() || self.behind_settings.is_some() {
-            self.behind_settings.get_or_insert_with(|| behind::Behind::start(Pane::Settings)).watch(area);
+            let behind = self.behind_settings.get_or_insert_with(|| behind::Behind::start(Pane::Settings));
+            #[cfg(windows)]
+            behind.watch(area, crate::settings::haze(self.ui.scale));
+            #[cfg(not(windows))]
+            behind.watch(area);
         }
     }
 
@@ -1017,6 +1089,8 @@ impl App {
         match pick {
             Pick::Page(to) => page = to,
             Pick::Window => return self.open_settings(Page::Look),
+            Pick::Launcher => return self.open_launcher(),
+            Pick::DialPhone => return self.dial_phone(),
             Pick::Close => return self.close_settings(),
             Pick::Chat => return self.open_settings(Page::Talk),
             Pick::Theme(i) => {
@@ -1297,6 +1371,7 @@ impl App {
                 let slot = c.theme.slot();
                 match what {
                     Slide::Cover => c.theme.cover = to,
+                    Slide::CoverTintStrength => c.cover_tint_strength = to.min(100),
                     Slide::Blur => c.theme.blur = to,
                     Slide::Vivid => c.theme.vivid = to,
                     Slide::Edge => c.theme.edge = to,
@@ -1341,6 +1416,7 @@ impl App {
             Pick::Choose(Which::SplitLength, i) => c.split_long = i == 1,
             Pick::Choose(Which::Animations, i) => c.motion = MOTIONS[i],
             Pick::Choose(Which::Swipe, i) => c.single = i == 0,
+            Pick::Choose(Which::Cards, i) => c.todo_beside = i == 0,
             Pick::Choose(Which::Hide, i) => c.hide = HIDING[i],
             Pick::Choose(Which::Shape(n), i) => {
                 if let Some(d) = bluetooth::worn().get(n as usize) {
@@ -1392,6 +1468,8 @@ impl App {
             Pick::Edge => c.edge ^= true,
             Pick::Alerts => c.alerts ^= true,
             Pick::Stretchy => c.stretchy ^= true,
+            Pick::CoverColours => c.cover_colours ^= true,
+            Pick::CoverTint => c.cover_tint ^= true,
             Pick::Pet(pet) => c.pet = pet,
             Pick::Visits => c.visits ^= true,
             Pick::VisitDone => c.visit_done ^= true,
@@ -1417,6 +1495,13 @@ impl App {
             Pick::Clips => c.clip_card ^= true,
             Pick::ClipSave => c.clip_save ^= true,
             Pick::ClipClear => self.clear_clips()?,
+            Pick::Shelf => c.shelf ^= true,
+            Pick::ShelfCopies => c.shelf_copies ^= true,
+            Pick::ShelfIcons => c.shelf_icons ^= true,
+            Pick::ShelfPhone => c.shelf_phone ^= true,
+            Pick::PhoneFolder => picture::choose_folder(),
+            Pick::PhoneHome => c.phone_folder.clear(),
+            Pick::LauncherCard => c.launcher_card ^= true,
             Pick::BarClock => c.bar_clock ^= true,
             Pick::BarDate => c.bar_date ^= true,
             Pick::BarAi => {
@@ -1681,6 +1766,10 @@ impl App {
         }
         if now.theme != before.theme || now.notch != before.notch || now.private != before.private {
             self.dress()?;
+        } else if now.cover_colours != before.cover_colours || now.cover_tint != before.cover_tint {
+            self.apply_line(true)?;
+        } else if now.cover_tint_strength != before.cover_tint_strength {
+            self.apply_line(false)?;
         }
         if now.fullscreen != before.fullscreen {
             self.windows.show(!self.unseen());
@@ -1716,19 +1805,30 @@ impl App {
             self.state.set_ready(Kind::Focus, now.focus_card);
             self.focus_changed();
         }
-        if now.todo_card != before.todo_card {
-            self.state.set_ready(Kind::Todo, now.todo_card);
-            // Closes it, should it be open.
+        if (now.todo_card, now.calendar_card, now.todo_beside) != (before.todo_card, before.calendar_card, before.todo_beside) {
+            self.sort_cards()?;
+            // Closes one that is open and no longer there.
             self.state.set_live(Kind::Todo, false);
+            self.state.set_live(Kind::Calendar, false);
             if let Some(view) = self.views.reminder.as_mut().filter(|_| !now.todo_card) {
                 view.clear();
                 self.state.set_live(Kind::Reminder, false);
             }
             self.plan()?;
         }
-        if now.calendar_card != before.calendar_card {
-            self.state.set_ready(Kind::Calendar, now.calendar_card);
-            self.state.set_live(Kind::Calendar, false);
+        if now.launcher_card != before.launcher_card {
+            self.state.set_ready(Kind::Launcher, now.launcher_card);
+        }
+        if now.launcher_pins != before.launcher_pins {
+            if let Some(view) = &mut self.views.launcher {
+                view.set_pins(&self.ui, &now.launcher_pins)?;
+            }
+        }
+        if (now.shelf, now.shelf_copies, now.shelf_icons, now.shelf_phone) != (before.shelf, before.shelf_copies, before.shelf_icons, before.shelf_phone) {
+            self.keep_shelf()?;
+        }
+        if now.phone_folder != before.phone_folder {
+            crate::sources::phone::set_folder(crate::sources::phone::folder(&now.phone_folder));
         }
         if !now.clip_save && before.clip_save {
             self.save_clips(false);
@@ -1947,9 +2047,10 @@ impl App {
             (Back::Picture, Some((_, aspect))) => Under::Picture(&self.picture, *aspect),
             _ => Under::Nothing,
         };
-        self.main.dress(&self.ui, &theme, self.config.notch, under)?;
+        let (main_theme, fill) = self.island_colours(theme);
+        self.main.dress(&self.ui, &main_theme, fill, self.config.notch, under)?;
         // Too small for decorations.
-        self.bubble.dress(&self.ui, &Theme { snow: false, tree: false, ribbon: false, angel: false, ..theme }, false, under)?;
+        self.bubble.dress(&self.ui, &Theme { snow: false, tree: false, ribbon: false, angel: false, ..main_theme }, fill, false, under)?;
         if let Some(size) = self.seen.as_ref().map(|s| s.real) {
             self.main.seen(size)?;
             self.bubble.seen(size)?;
@@ -1964,34 +2065,57 @@ impl App {
         Ok(())
     }
 
-    /// Shows what was seen of the screen through the glass. Windows would blur
-    /// it again for every frame, so there it is done here, once.
+    /// Returns `theme` with its outline/light line temporarily overridden by
+    /// the playing song's album cover when enabled and not editing a draft.
+    /// Also returns the effective background fill tint separately so Angel's
+    /// pearl sheen keeps using the saved base tint and avoids redraws.
+    pub(super) fn island_colours(&self, mut theme: Theme) -> (Theme, [u8; 3]) {
+        let mut fill = theme.tint;
+        if self.studio_draft.is_none() {
+            let paper = theme.paper() && self.windows.camera().is_none();
+            theme.line = effective_line(self.config.cover_colours, self.cover.accent, paper, theme.line);
+            fill = effective_tint(self.config.cover_colours, self.config.cover_tint, self.config.cover_tint_strength, self.cover.accent, paper, theme.tint);
+        }
+        (theme, fill)
+    }
+
+    /// Updates the island outline, light colour, and optional cover background tint in place.
+    pub(super) fn apply_line(&mut self, animate: bool) -> Result<()> {
+        let (theme, fill) = self.island_colours(self.shown_theme());
+        self.main.set_line(&self.ui, &theme, fill, animate)?;
+        self.bubble.set_line(&self.ui, &Theme { snow: false, tree: false, ribbon: false, angel: false, ..theme }, fill, animate)?;
+        #[cfg(windows)]
+        self.polish(false)?;
+        Ok(())
+    }
+
+    /// Shows what was seen of the screen through the glass. On Windows it is
+    /// blurred already.
     pub(super) fn glaze(&mut self) -> Result<()> {
         let theme = self.shown_theme();
-        let Some(shot) = self.seen.as_ref().filter(|_| theme.back == Back::Glass) else { return Ok(()) };
-        let show = |pixels: &[u8]| self.screen.SetSurface(&self.ui.gpu.picture(pixels, shot.size)?);
+        let Some(shot) = self.seen.as_mut().filter(|_| theme.back == Back::Glass) else { return Ok(()) };
         #[cfg(not(windows))]
-        return show(&shot.pixels);
+        self.screen.SetSurface(&self.ui.gpu.picture(&shot.pixels, shot.size)?)?;
         #[cfg(windows)]
         {
-            let per = |real: u32, size: u32| real as f32 / size.max(1) as f32;
-            let per = (per(shot.real.0, shot.size.0), per(shot.real.1, shot.size.1));
-            let blur = theme.blur as f32 * self.ui.scale / per.0;
-            let soft = |much| lens::soften(&shot.pixels, shot.size, blur * much, theme.vivid as f32 / 100.0);
-            show(&soft(1.0))?;
-            self.pane = Some(lens::Pane { pixels: soft(lens::RIM), size: shot.size, per });
-            self.polish(true)
+            self.ui.gpu.show(&self.screen, &shot.pixels, shot.size)?;
+            // Only the first time, as it is not drawn from again.
+            if !shot.rim.is_empty() {
+                self.pane = Some(shot.pane());
+            }
+            self.polish(true)?;
         }
+        Ok(())
     }
 
     /// Draws the edges of the glass, if they changed or `fresh` says that what is
     /// behind them did.
     #[cfg(windows)]
     pub(super) fn polish(&mut self, fresh: bool) -> Result<()> {
-        let theme = self.shown_theme();
+        let (theme, fill) = self.island_colours(self.shown_theme());
         let Some(pane) = self.pane.as_ref().filter(|_| theme.back == Back::Glass) else { return Ok(()) };
-        self.main.polish(&self.ui, pane, &theme, fresh)?;
-        self.bubble.polish(&self.ui, pane, &theme, fresh)
+        self.main.polish(&self.ui, pane, &theme, fill, fresh)?;
+        self.bubble.polish(&self.ui, pane, &theme, fill, fresh)
     }
 
     /// The theme's rounded font where the system has it, or else the chosen one.
@@ -2013,7 +2137,7 @@ impl App {
         self.extras.stale();
         self.extras_right.stale();
         // The divider of a split card is drawn when its height changes.
-        self.ruled = 0.0;
+        self.ruled = (0.0, 0.0);
         self.shown = None;
         self.refresh()
     }
@@ -2025,15 +2149,37 @@ impl App {
             return;
         }
         let theme = self.shown_theme();
-        let shows = self.drawn.2 > 0.0 && !self.unseen();
+        let shows = self.drawn.2 > 0.0 && !self.still();
         if let Some(reel) = &self.reel {
             let on = theme.back == Back::Picture && theme.art().as_ref() == self.loaded.as_ref().map(|l| &l.0);
-            reel.play(shows && on && self.ui.motion);
+            reel.play(shows && on && self.ui.motion && !self.thrifty);
         }
         let Some(behind) = &self.behind else { return };
         let seen = theme.back == Back::Glass && shows;
         // A little more than the island, for springs that overshoot.
-        behind.watch(seen.then(|| self.windows.on_screen(0.0, CANVAS.0, self.drawn.2 + 24.0)));
+        let area = seen.then(|| self.windows.on_screen(0.0, CANVAS.0, self.drawn.2 + 24.0));
+        #[cfg(not(windows))]
+        behind.watch(area);
+        #[cfg(windows)]
+        behind.watch(area, {
+            let blur = theme.blur as f32 * self.ui.scale;
+            lens::Haze { blur, rim: blur * lens::RIM, vivid: theme.vivid as f32 / 100.0, dim: 0.38 }
+        });
+    }
+
+    /// The user chose where the files of a phone go.
+    pub(super) fn folder_chosen(&mut self, folder: std::path::PathBuf) -> Result<()> {
+        // One that does not fit on a line of the settings file would be lost.
+        let trouble = match folder.to_str().filter(|f| !f.contains(char::is_control) && f.trim() == *f) {
+            Some(path) => {
+                self.config.phone_folder = path.into();
+                self.save_config();
+                crate::sources::phone::set_folder(folder);
+                None
+            }
+            None => Some(tr("This folder cannot be used").into()),
+        };
+        self.fill_settings(Some(Page::Shelf), trouble)
     }
 
     /// The user chose a picture for the icon on the bar.
@@ -2126,6 +2272,7 @@ impl App {
         // The theme may be another one by now.
         if self.shown_theme().art().as_ref() == Some(&picture.art) {
             self.picture.SetSurface(&self.ui.gpu.picture(&picture.pixels, picture.size)?)?;
+            self.film = None;
             self.reel = match &picture.art {
                 Art::File(path) => Some(Reel::open(path)),
                 Art::Own(_) => None,
@@ -2137,18 +2284,37 @@ impl App {
     }
 
     /// The next picture of a background that moves.
-    pub(super) fn reeled(&mut self, frame: &reel::Frame) -> Result<()> {
-        if !self.reel.as_ref().is_some_and(|r| r.takes(frame)) {
+    pub(super) fn reeled(&mut self, frame: reel::Frame) -> Result<()> {
+        if !self.reel.as_ref().is_some_and(|r| r.takes(&frame)) {
             return Ok(());
         }
+        let (size, done) = (frame.size, self.project(&frame));
+        // Also after trouble, or it would stand still from then on.
+        if let Some(reel) = &self.reel {
+            reel.shown(frame);
+        }
+        done?;
         let Some((_, shape)) = &mut self.loaded else { return Ok(()) };
-        self.picture.SetSurface(&self.ui.gpu.picture(&frame.pixels, frame.size)?)?;
         // The first one may have been only a part of the whole.
-        let new = aspect(frame.size);
+        let new = aspect(size);
         if (new / *shape - 1.0).abs() > 0.01 {
             *shape = new;
             return self.dress();
         }
+        Ok(())
+    }
+
+    /// Draws over the last picture where that can be, as a new surface for each
+    /// takes several times as long.
+    fn project(&mut self, frame: &reel::Frame) -> Result<()> {
+        if let Some((film, _)) = self.film.as_ref().filter(|f| f.1 == frame.size) {
+            if self.ui.gpu.again(film, &frame.pixels, frame.size)? {
+                return Ok(());
+            }
+        }
+        let film = self.ui.gpu.picture(&frame.pixels, frame.size)?;
+        self.picture.SetSurface(&film)?;
+        self.film = Some((film, frame.size));
         Ok(())
     }
 
@@ -2240,7 +2406,7 @@ fn apply_custom_slide(draft: &mut CustomTheme, shades: &mut [(f32, f32, f32); 2]
             };
             draft.line = from_hsv(shade.0, shade.1, shade.2);
         }
-        Slide::Low | Slide::Work | Slide::Rest | Slide::Visits | Slide::FontSize | Slide::Black | Slide::Plugin(_) => {}
+        Slide::CoverTintStrength | Slide::Low | Slide::Work | Slide::Rest | Slide::Visits | Slide::FontSize | Slide::Black | Slide::Plugin(_) => {}
     }
 }
 
@@ -2251,15 +2417,19 @@ fn apply_external_ai_consent(before: &Config, incoming: &mut Config) {
     if !before.agent && incoming.agent {
         incoming.agent = false;
     }
+    if !before.plugged && incoming.plugged {
+        incoming.plugged = false;
+    }
     // Command approval prompts may only be changed explicitly in the settings window.
     incoming.commands = before.commands;
 }
 
-fn external_ai_disconnects(before: &Config, now: &Config) -> [bool; 3] {
+fn external_ai_disconnects(before: &Config, now: &Config) -> [bool; ai::TOOLS.len()] {
     [
         before.hooked && !now.hooked,
         before.logged && !now.logged,
         before.agent && !now.agent,
+        before.plugged && !now.plugged,
     ]
 }
 
@@ -2412,22 +2582,23 @@ mod tests {
 
     #[test]
     fn external_ai_edits_disconnect_disabled_tools_and_never_enable_hooks() {
-        let all_off = Config { hooked: false, logged: false, agent: false, commands: true, ..Config::default() };
-        let mut incoming_on = Config { hooked: true, logged: true, agent: true, commands: false, ..Config::default() };
+        let all_off = Config { hooked: false, logged: false, agent: false, plugged: false, commands: true, ..Config::default() };
+        let mut incoming_on = Config { hooked: true, logged: true, agent: true, plugged: true, commands: false, ..Config::default() };
         apply_external_ai_consent(&all_off, &mut incoming_on);
         assert!(!incoming_on.hooked);
         assert!(!incoming_on.agent);
+        assert!(!incoming_on.plugged);
         assert!(incoming_on.commands);
         assert!(incoming_on.logged);
-        assert_eq!(external_ai_disconnects(&all_off, &incoming_on), [false, false, false]);
+        assert_eq!(external_ai_disconnects(&all_off, &incoming_on), [false; 4]);
 
-        let all_on = Config { hooked: true, logged: true, agent: true, commands: true, ..Config::default() };
+        let all_on = Config { hooked: true, logged: true, agent: true, plugged: true, commands: true, ..Config::default() };
         let mut incoming_off = all_off.clone();
         apply_external_ai_consent(&all_on, &mut incoming_off);
-        assert_eq!(external_ai_disconnects(&all_on, &incoming_off), [true, true, true]);
+        assert_eq!(external_ai_disconnects(&all_on, &incoming_off), [true; 4]);
         assert_eq!(
             external_ai_disconnects(&all_on, &Config { hooked: false, logged: true, agent: true, ..all_on.clone() }),
-            [true, false, false],
+            [true, false, false, false],
         );
     }
 

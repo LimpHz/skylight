@@ -69,8 +69,18 @@ pub(super) fn tabs(page: Page) -> &'static [(Page, &'static str)] {
 
 /// Where each tab is. They end beside the button to close.
 pub(super) fn tab_areas(page: Page) -> Vec<Area> {
-    let widths: Vec<f32> = tabs(page).iter().map(|t| units(tr(t.1)) * 7.4 + 28.0).collect();
-    let mut x = CLOSE.0 - 12.0 - widths.iter().sum::<f32>();
+    let section = &SECTIONS[section(page)];
+    let items = tabs(page);
+    let right = CLOSE.0 - 12.0;
+    // Leave enough room for the section title at its actual header size. Long
+    // tab groups use less side padding so the first tab never sits over it.
+    let title_right = X + units(tr(section.name)) * 16.0 + 12.0;
+    let text_width = items.iter().map(|t| units(tr(t.1)) * 7.4).sum::<f32>();
+    let padding = if items.is_empty() { 28.0 } else {
+        ((right - title_right - text_width) / items.len() as f32).clamp(12.0, 28.0)
+    };
+    let widths: Vec<f32> = items.iter().map(|t| units(tr(t.1)) * 7.4 + padding).collect();
+    let mut x = right - widths.iter().sum::<f32>();
     widths.into_iter().map(|w| { x += w; (x - w, TABS_AT, w, TABS_H) }).collect()
 }
 
@@ -94,7 +104,7 @@ mod tests {
     fn tabs_leave_room_for_the_title() {
         for s in &SECTIONS {
             let areas = tab_areas(s.tabs[0].0);
-            assert!(areas.first().is_none_or(|a| a.0 >= X + units(s.name) * 13.0), "{}", s.name);
+            assert!(areas.first().is_none_or(|a| a.0 >= X + units(s.name) * 16.0 + 12.0), "{}", s.name);
             assert!(areas.windows(2).all(|a| (a[0].0 + a[0].2 - a[1].0).abs() < 0.01));
         }
     }

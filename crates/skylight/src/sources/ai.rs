@@ -1,7 +1,7 @@
 //! AI coding tools: how much of each limit is used, and what they are doing.
-//! Two tools report through hooks and a named pipe. The other keeps a local
-//! log that is read from the end, and uses the hooks only for its questions.
-//! No account tokens are touched.
+//! Two tools report through hooks and a named pipe, and one through a plugin
+//! that does the same. The other keeps a local log that is read from the end,
+//! and uses the hooks only for its questions. No account tokens are touched.
 
 use super::apps::{exe, stem};
 use super::{post, Event};
@@ -13,7 +13,7 @@ use std::collections::HashMap;
 use std::fs::{self, File};
 use std::io::{Read, Seek, SeekFrom};
 use std::path::{Path, PathBuf};
-use std::time::{Duration, SystemTime, UNIX_EPOCH};
+use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
 #[cfg_attr(windows, path = "../windows/sources/ai.rs")]
 #[cfg_attr(target_os = "macos", path = "../mac/sources/ai.rs")]
@@ -25,7 +25,9 @@ use sys::{called, listen, running, Line, HOME};
 pub const HOOKED: &str = ".claude";
 pub const LOGGED: &str = ".codex";
 pub const AGENT: &str = ".gemini/antigravity";
-pub const TOOLS: [&str; 3] = [HOOKED, LOGGED, AGENT];
+/// The one that takes a plugin. It keeps its folder here on every system.
+pub const PLUGGED: &str = ".config/opencode";
+pub const TOOLS: [&str; 4] = [HOOKED, LOGGED, AGENT, PLUGGED];
 
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub struct Limit {
@@ -234,6 +236,10 @@ pub enum Update {
 /// Name of a tool, from its home folder.
 pub fn name(tool: &str) -> String {
     let last = tool.rsplit('/').next().unwrap_or(tool);
+    // It writes its name with a capital in the middle.
+    if tool == PLUGGED {
+        return "OpenCode".into();
+    }
     let mut letters = last.trim_start_matches('.').chars();
     letters.next().map(|c| c.to_uppercase().chain(letters).collect()).unwrap_or_default()
 }
@@ -279,10 +285,10 @@ pub fn start() {
     if let Some(folder) = store().parent() {
         let _ = fs::create_dir_all(folder);
     }
-    std::thread::spawn(listen);
+    super::work("ai pipe", listen);
     let logs = home().join(LOGGED).join("sessions");
     if logs.is_dir() {
-        let _ = READER.set(std::thread::spawn(move || watch(&logs)).thread().clone());
+        let _ = READER.set(super::work("ai logs", move || watch(&logs)).thread().clone());
     }
 }
 
@@ -455,6 +461,8 @@ fn links(text: &str) -> String {
 
 const LOOK: Duration = Duration::from_secs(8);
 const LOOK_BUSY: Duration = Duration::from_secs(2);
+/// What writes a log is taken to be the same process for this long, while that one runs.
+const SAME: Duration = Duration::from_secs(30);
 const TAIL: u64 = 192 * 1024;
 /// Enough of a log's end to find when it was last written to.
 const PEEK: u64 = 16 * 1024;
@@ -471,6 +479,8 @@ const FORGOTTEN: i64 = 30 * 86_400;
 
 fn watch(root: &Path) {
     let mut watcher = Watcher::default();
+    // What wrote the last log, as going through all processes takes a while.
+    let mut known: Option<(Instant, PathBuf, Vec<u32>, u32)> = None;
     loop {
         if !FOLLOW.load(Relaxed) {
             // Begin afresh once it is wanted again.
@@ -483,8 +493,14 @@ fn watch(root: &Path) {
                 post(Event::Ai(1, Update::Limits(limits)));
             }
             let Some(phase) = found.phase else { continue };
-            let pids = running(LOGGED.trim_start_matches('.'));
-            let (pids, owner) = lineage(pids, LOGGED);
+            known = known.filter(|(at, log, _, owner)| at.elapsed() < SAME && *log == path && exe(*owner).is_some());
+            let (pids, owner) = match &known {
+                Some((_, _, pids, owner)) => (pids.clone(), Some(*owner)),
+                None => lineage(running(LOGGED.trim_start_matches('.')), LOGGED),
+            };
+            if let (None, Some(owner)) = (&known, owner) {
+                known = Some((Instant::now(), path.clone(), pids.clone(), owner));
+            }
             post(Event::Ai(1, Update::Activity(Activity {
                 session: thread(&path),
                 phase,
@@ -1005,6 +1021,7 @@ mod tests {
     #[test]
     fn names_come_from_the_folders() {
         assert!(TOOLS.iter().all(|t| name(t).chars().all(char::is_alphabetic) && name(t).starts_with(char::is_uppercase)));
+        assert_eq!(TOOLS.map(name), ["Claude", "Codex", "Antigravity", "OpenCode"]);
     }
 
     #[test]

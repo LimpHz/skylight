@@ -31,8 +31,9 @@ when you point at it, and gets out of the way of your windows.
 - **Alerts:** battery, low memory, Bluetooth devices that move as they connect, with the battery of each earbud and the case, and notifications from the apps you pick.
 - **Focus timer:** work and break rounds, which can pause your music.
 - **To-do:** a short list for today, with tasks that come back every day, and reminders at a time you choose.
-- **Calendar:** the month at a glance, one click from the date on the bar.
+- **Calendar:** the month at a glance, one click from the date on the bar. With the to-do on, the list is beside it (or on its own card, if you prefer): click a day to see and add its tasks.
 - **Clipboard:** the last texts, links and pictures you copied, to copy again, pin, search or drag into another app.
+- **Shelf:** drag files or links anywhere and the island opens. Drop them on it, and drag them out where you need them.
 - **Plugins:** browse cards that others made, or [make your own](docs/plugins.md) in any language.
 - **Your bar:** add the time, date, battery, tasks left and your own emoji or picture.
 - **Your look:** sixteen themes, among them Ribbon, Angel, Christmas, a snow globe with a tree and lights, and Edgerunners, Spider-Man and
@@ -102,7 +103,7 @@ Not published yet: the `skylight-bin` package for Arch Linux, on the AUR.
 
 > [!NOTE]
 > Skylight asks before connecting to an AI tool for the first time. If you choose **Connect**,
-> it saves a copy of the tool's settings, then adds a few entries.
+> it saves a copy of the tool's settings, then adds a few entries, or a plugin of its own.
 > [What it adds, and how to turn it off](docs/ai-tools.md#connecting).
 
 ## First steps
@@ -166,8 +167,25 @@ secret is not read, but not every app marks its secrets. Files are left out. Onl
 those you pinned saved, unencrypted, in the folder `clipboard` beside the settings. Turning that off deletes them, and **Clear
 everything** deletes all there is. Nothing is sent anywhere.
 
-**Glass.** The island looks at the part of the screen behind it. That picture is blurred, kept
-in memory only, and replaced many times a second. On Linux its GNOME extension hands it that
+**Shelf.** The island notices when a drag starts, and looks once at what kind of thing is dragged. It opens for files and links, and
+keeps nothing that is not dropped on it. What is on the shelf is in memory only, until Skylight closes or you turn it off: of
+files only where they are, and links and texts themselves. It never moves or deletes a file. On Windows, previews of files
+come from the system. On Linux and macOS, pictures are read to show them small. The start of any other file is only read when you
+click its eye. Something that only another app has, such as a picture from
+a browser, is saved in the temporary folder of the system. So are links and texts that you drag out together with files. The
+clipboard is only looked at if you turn on **Keep files that I copy too**.
+
+For the icon of a link, its website is asked for its start page and its icon, which may be kept at another address that the page
+names. The website sees your internet address, as with any visit, but not the link. Turn that off with **Show icons of websites**.
+
+**Files from a phone.** Off by default. While the shelf shows a code or a phone is connected, devices on your own network can reach
+Skylight. That ends when you click **Stop**, when no phone comes for five minutes, or ten minutes after the phone last sent something. One
+phone gets in, with the code and after you click **Allow**. Its files go straight to the folder you chose, not over the internet, but
+they are **not encrypted** on the way: whoever listens in on that Wi-Fi could read them. So only use it on a network you trust. The
+browser of the phone remembers the name that you give the phone.
+
+**Glass.** The island looks at the part of the screen behind it, and so does the settings window while
+it is open. That picture is blurred, kept in memory only, and replaced many times a second. On Linux its GNOME extension hands it that
 picture, and gives it to no other program. On macOS it does not look at the screen.
 
 **Chat messages.** The text of a chat message is dropped as its notification is read, and is neither shown nor saved.

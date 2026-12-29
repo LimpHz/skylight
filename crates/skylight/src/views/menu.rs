@@ -15,8 +15,8 @@ const HEAD: f32 = 50.0;
 const ROW: f32 = 42.0;
 const FOOT: f32 = 14.0;
 /// More rows than this scroll.
-/// Room for the first page with an update on top of it.
-const SHOWN: usize = 10;
+/// Room for the first page with a phone to connect, and an update on top of it.
+const SHOWN: usize = 12;
 const GREEN: (f32, f32, f32) = (0.19, 0.82, 0.35);
 const RED: (f32, f32, f32) = (1.0, 0.27, 0.23);
 
@@ -41,6 +41,8 @@ pub enum Page {
     Todo,
     Calendar,
     Clips,
+    Shelf,
+    Launcher,
     Plugins,
     /// The settings of one of them.
     Plugin,
@@ -68,6 +70,8 @@ pub enum CustomFlag {
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub enum Slide {
     Cover,
+    /// Strength of the dynamic album-cover background tint, 0–100%.
+    CoverTintStrength,
     Blur,
     Vivid,
     Edge,
@@ -107,6 +111,8 @@ pub enum Which {
     Language,
     NotchLayout,
     SplitLength,
+    /// The to-do and the calendar, on one card or two.
+    Cards,
     /// Shape and colour of what is worn, by its place in the list.
     Shape(u8),
     Tone(u8),
@@ -178,6 +184,10 @@ pub enum Pick {
     Edge,
     Alerts,
     Stretchy,
+    /// Toggle taking the island outline and light colour from the album cover.
+    CoverColours,
+    /// Toggle subtly tinting the island background using the album cover's colours.
+    CoverTint,
     /// Another pet, or none.
     Pet(Option<Animal>),
     Visits,
@@ -192,6 +202,14 @@ pub enum Pick {
     Clips,
     ClipSave,
     ClipClear,
+    Shelf,
+    ShelfCopies,
+    ShelfIcons,
+    ShelfPhone,
+    PhoneFolder,
+    PhoneHome,
+    /// Shows the code for a phone.
+    DialPhone,
     BarClock,
     BarDate,
     BarAi,
@@ -264,6 +282,9 @@ pub enum Pick {
     Popups,
     /// Notifications of this app.
     App(String),
+    /// Opens the app launcher.
+    Launcher,
+    LauncherCard,
     /// Switches a plugin on or off: its id, and the command the row shows.
     Plugin(String, Vec<String>),
     /// Opens the settings of a plugin.

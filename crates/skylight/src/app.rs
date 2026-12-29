@@ -613,6 +613,8 @@ fn swipe_name(kind: Kind) -> &'static str {
         Kind::Calendar => "Calendar",
         Kind::Clips => "Clipboard",
         Kind::Memory => "Memory",
+        Kind::Launcher => "App launcher",
+        Kind::Shelf => "Shelf",
         Kind::Plugin => "Plugin",
         Kind::Update => "Update",
         Kind::Pet => "Pet",

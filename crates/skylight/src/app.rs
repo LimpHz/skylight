@@ -17,6 +17,7 @@ use crate::views::ai::Ai;
 use crate::views::call::{self, Call};
 use crate::views::connect::Connect;
 use crate::views::focus::{Change, Focus};
+use crate::views::launcher::{self, Launcher};
 use crate::views::memory::{Memory, CALM, HIGH};
 use crate::views::menu::{Menu, Page};
 use crate::views::music::Music;
@@ -32,7 +33,7 @@ use crate::views::todo::Todo;
 use crate::views::extras::{self, Extras, Part};
 use crate::views::visit::{self, Visit};
 use crate::views::voice::Voice;
-use crate::views::{left, Activity, Camera, Column, Form, Pointer, EXPANDED_WIDTH, PILL, SONG_WIDTH};
+use crate::views::{left, Activity, Camera, Column, Form, Pointer, Target, EXPANDED_WIDTH, PILL, SONG_WIDTH};
 use crate::window::{self, Windows, CANVAS};
 use crate::{connect, launch};
 use std::cell::RefCell;
@@ -45,6 +46,8 @@ use windows::UI::Composition::{CompositionStretch, CompositionSurfaceBrush};
 
 #[path = "options.rs"]
 mod options;
+#[path = "shelf.rs"]
+mod shelf;
 #[path = "updates.rs"]
 mod updates;
 // A Mac offers the calls of Windows, so it runs the same file.
@@ -98,6 +101,9 @@ type Laid = (View, (f32, f32), Ends, Option<Camera>, bool, Option<Opened>);
 type Ends = (Option<f32>, Option<f32>);
 /// Least width of one side of the card that opens from a split bar.
 const SIDE: f32 = 310.0;
+/// The month and the to-do, side by side: as wide as the card with music and
+/// the AI tools.
+const AGENDA_WIDTH: f32 = SIDE * 2.0;
 /// Length of each side of the short split bar, with one thing on it, and with
 /// two.
 const WING_ALONE: f32 = 44.0;
@@ -107,7 +113,6 @@ const SEAM_GAP: f32 = 14.0;
 /// Corners of a bar beside a camera, like the camera's own.
 const NOTCH_ROUND: f32 = 12.0;
 /// Enough when nothing waits on the answer.
-#[cfg(target_os = "macos")]
 const GLANCE: Duration = Duration::from_secs(3);
 /// How long it stays when called without the pointer reaching it.
 const CALLED: Duration = Duration::from_millis(1500);
@@ -153,6 +158,8 @@ enum Timer {
     Pet,
     /// The pet comes by in a card of its own.
     Visit,
+    /// Music stayed paused past the transition grace window.
+    Cover,
     /// The next task of the to-do is due.
     Remind,
     /// Whether something was copied, where the system does not say.
@@ -175,7 +182,6 @@ pub struct App {
     /// The camera housing the island hangs from, showing its bar below.
     camera: Option<Camera>,
     /// How often it looks around now.
-    #[cfg(target_os = "macos")]
     looking: Duration,
     config: Config,
     pending: Vec<connect::Pending>,
@@ -196,11 +202,25 @@ pub struct App {
     /// The keyboard is ours, and the window that had it before.
     keys: Option<os::Before>,
     pressed: bool,
+    /// The one of the month and the to-do that was pressed.
+    grip: Option<Kind>,
     /// Something is on its way into another app, so the pointer is not ours.
     dragging: bool,
+    /// Something is dragged, and the island is open for it.
+    hauling: bool,
+    /// When something was put on the shelf, until it is taken out.
+    stocked: Option<Instant>,
     /// The current press already did something, so its release must not.
     spent: bool,
+    /// What is held down, and what the pointer is on.
+    aim: Option<Aim>,
+    lit_up: Option<(Kind, Target)>,
     fullscreen: bool,
+    /// The user asked the computer to save its battery.
+    thrifty: bool,
+    /// The screen is off, and the computer is locked.
+    dark: bool,
+    locked: bool,
     /// The gesture that moves the island now.
     pull: Pull,
     /// Where on the screen the island was grabbed.
@@ -261,6 +281,8 @@ pub struct App {
     loaded: Option<(crate::theme::Art, f32)>,
     /// Moves it, if it can.
     reel: Option<crate::sources::reel::Reel>,
+    /// Where its pictures are drawn, one after another, and their size.
+    film: Option<(windows::UI::Composition::CompositionDrawingSurface, (u32, u32))>,
     /// Leads to the settings. Sits in the bubble beside the open island.
     gear: Layer,
     /// The user's own things on the bar, and the battery as last read. The
@@ -269,10 +291,12 @@ pub struct App {
     extras_right: Extras,
     /// The island has had a look once.
     dressed: bool,
+    /// Dynamic outline/light accent and pause-grace state from album artwork.
+    cover: CoverState,
     battery: Option<(u8, bool)>,
     /// Line between the two sides of a card, and how long it was drawn.
     seam: Layer,
-    ruled: f32,
+    ruled: (f32, f32),
     geared: bool,
     /// The pointer is on it.
     lit: bool,
@@ -280,7 +304,7 @@ pub struct App {
     fav_sync: FavouriteSync,
     save_trouble: Option<String>,
     watch_trouble: Option<String>,
-    disconnect_trouble: [Option<String>; 3],
+    disconnect_trouble: [Option<String>; ai::TOOLS.len()],
     custom_store: crate::custom::CustomStore,
     studio_draft: Option<crate::custom::CustomTheme>,
     /// The draft as the editor was opened.
@@ -319,8 +343,10 @@ struct Views {
     calendar: Option<Calendar>,
     reminder: Option<Reminder>,
     clips: Option<Clips>,
+    shelf: Option<crate::views::shelf::Shelf>,
     status: Option<StatusView>,
     memory: Option<Memory>,
+    launcher: Option<Launcher>,
     plugins: Option<Plugins>,
     visit: Option<Visit>,
     menu: Option<Menu>,
@@ -330,7 +356,7 @@ struct Views {
 impl Views {
     /// Every view there is.
     fn all(&mut self) -> impl Iterator<Item = &mut dyn Activity> {
-        let all: [Option<&mut dyn Activity>; 18] = [
+        let all: [Option<&mut dyn Activity>; 20] = [
             self.connect.as_mut().map(|v| v as _),
             self.music.as_mut().map(|v| v as _),
             self.ai.as_mut().map(|v| v as _),
@@ -343,8 +369,10 @@ impl Views {
             self.calendar.as_mut().map(|v| v as _),
             self.reminder.as_mut().map(|v| v as _),
             self.clips.as_mut().map(|v| v as _),
+            self.shelf.as_mut().map(|v| v as _),
             self.status.as_mut().map(|v| v as _),
             self.memory.as_mut().map(|v| v as _),
+            self.launcher.as_mut().map(|v| v as _),
             self.plugins.as_mut().map(|v| v as _),
             self.visit.as_mut().map(|v| v as _),
             self.menu.as_mut().map(|v| v as _),
@@ -369,8 +397,10 @@ impl Views {
             Kind::Calendar => self.calendar.as_mut().map(|v| v as _),
             Kind::Reminder => self.reminder.as_mut().map(|v| v as _),
             Kind::Clips => self.clips.as_mut().map(|v| v as _),
+            Kind::Shelf => self.shelf.as_mut().map(|v| v as _),
             Kind::Status => self.status.as_mut().map(|v| v as _),
             Kind::Memory => self.memory.as_mut().map(|v| v as _),
+            Kind::Launcher => self.launcher.as_mut().map(|v| v as _),
             Kind::Plugin => self.plugins.as_mut().map(|v| v as _),
             Kind::Pet => self.visit.as_mut().map(|v| v as _),
             Kind::Menu => self.menu.as_mut().map(|v| v as _),
@@ -427,14 +457,15 @@ pub fn run() -> Result<()> {
         a.views.focus = Focus::new(&a.ui, &a.main, &a.bubble, a.config.focus, a.config.rest).ok();
         a.state.set_ready(Kind::Focus, a.config.focus_card);
         a.views.todo = Todo::new(&a.ui, &a.main, &a.bubble).ok();
-        a.state.set_ready(Kind::Todo, a.config.todo_card);
         a.views.calendar = Calendar::new(&a.ui, &a.main, &a.bubble).ok();
-        a.state.set_ready(Kind::Calendar, a.config.calendar_card);
+        a.sort_cards()?;
+        a.state.set_ready(Kind::Launcher, a.config.launcher_card);
         // Also tells what was due while the computer was off.
         a.plan()?;
         if a.config.clip_card {
             a.watch_clips()?;
         }
+        a.keep_shelf()?;
         a.battery = power::read().map(power::Reading::level);
         a.load_icon();
         a.clock();
@@ -450,7 +481,7 @@ pub fn run() -> Result<()> {
     });
     // After the island is up, so the first readings have somewhere to go.
     with(|a| {
-        for (tool, on) in [a.config.hooked, a.config.logged, a.config.agent].into_iter().enumerate() {
+        for (tool, on) in [a.config.hooked, a.config.logged, a.config.agent, a.config.plugged].into_iter().enumerate() {
             // Switched off in the file while the island was closed.
             if !on && connect::present(tool) {
                 a.let_go(tool);
@@ -518,6 +549,8 @@ struct Opened {
     width: f32,
     /// Music on the left of the camera and the AI tools on the right.
     pair: bool,
+    /// The month on the left and the to-do on the right.
+    month: bool,
     /// The full lyrics are open beside the player. On a card with both, they
     /// take the AI tools' side.
     sung: bool,
@@ -530,18 +563,24 @@ fn opened((left, right): (f32, f32), both: bool) -> Opened {
     let middle = CANVAS.0 / 2.0;
     if both {
         let (left, right) = (left.max(SIDE), right.max(SIDE));
-        return Opened { from: middle - left, width: left + right, pair: true, sung: false };
+        return Opened { from: middle - left, width: left + right, pair: true, month: false, sung: false };
     }
     // One card alone opens under its own side of the bar.
     let width = (left + right).max(EXPANDED_WIDTH);
-    Opened { from: middle + (right - left - width) / 2.0, width, pair: false, sung: false }
+    Opened { from: middle + (right - left - width) / 2.0, width, pair: false, month: false, sung: false }
 }
 
 /// The card with the player on the left and the lyrics on the right.
 /// It is never narrower than the closed bar, `rested`.
 fn song(rested: f32) -> Opened {
     let width = SONG_WIDTH.max(rested);
-    Opened { from: left(width), width, pair: false, sung: true }
+    Opened { from: left(width), width, pair: false, month: false, sung: true }
+}
+
+/// The card of the calendar with the to-do beside it, at least `full` wide.
+fn agenda(full: f32) -> Opened {
+    let width = AGENDA_WIDTH.max(full);
+    Opened { from: left(width), width, pair: false, month: true, sung: false }
 }
 
 fn cover(old: Area, new: Area) -> Area {
@@ -598,6 +637,7 @@ impl App {
             extras,
             extras_right,
             dressed: false,
+            cover: CoverState::default(),
             battery: None,
             events: sources::connect(host.waker(&windows)),
             player: media::start((60.0 * windows.scale) as u32, (26.0 * windows.scale) as u32, config.favourite.clone()),
@@ -620,14 +660,21 @@ impl App {
             shown: None,
             opened: None,
             camera: None,
-            #[cfg(target_os = "macos")]
             looking: LOOK,
             hover: false,
             keys: None,
             pressed: false,
+            grip: None,
             dragging: false,
+            hauling: false,
+            stocked: None,
             spent: false,
+            aim: None,
+            lit_up: None,
             fullscreen: false,
+            thrifty: false,
+            dark: false,
+            locked: false,
             pull: Pull::default(),
             press: None,
             lean: 0.0,
@@ -652,6 +699,7 @@ impl App {
             trimmed: Instant::now(),
             loaded: None,
             reel: None,
+            film: None,
             rested: 0.0,
             drawn: (0.0, 0.0, 0.0),
             area: (0.0, 0.0, 0.0),
@@ -662,14 +710,14 @@ impl App {
             taken: vec![],
             gear,
             seam,
-            ruled: 0.0,
+            ruled: (0.0, 0.0),
             geared: false,
             lit: false,
             config_watch: None,
             fav_sync: FavouriteSync::default(),
             save_trouble: None,
             watch_trouble: None,
-            disconnect_trouble: [None, None, None],
+            disconnect_trouble: Default::default(),
             custom_store,
             studio_draft: None,
             studio_base: None,
@@ -763,8 +811,42 @@ impl App {
             let right = self.size(view).0 - self.den(view) - self.extras_right.width();
             self.extras.under(x).or_else(|| self.extras_right.under(x - right))
         };
+        // The tasks are on the card of the calendar then.
+        let kind = kind.map(|k| if k == Kind::Todo && self.joined() { Kind::Calendar } else { k });
         // The date can be there without its card.
         kind.filter(|k| *k != Kind::Calendar || self.config.calendar_card)
+    }
+
+    /// With both switched on, the to-do is on the card of the calendar.
+    fn joined(&self) -> bool {
+        self.config.todo_card && self.config.calendar_card && self.config.todo_beside && self.views.todo.is_some() && self.views.calendar.is_some()
+    }
+
+    /// Which of the two can be opened, and whether they are one.
+    fn sort_cards(&mut self) -> Result<()> {
+        let joined = self.joined();
+        self.state.set_ready(Kind::Todo, self.config.todo_card && !joined);
+        self.state.set_ready(Kind::Calendar, self.config.calendar_card);
+        if let Some(view) = &mut self.views.todo {
+            view.join(&self.ui, joined)?;
+        }
+        if let Some(view) = &mut self.views.calendar {
+            view.pick_days(&self.ui, joined)?;
+        }
+        Ok(())
+    }
+
+    /// The to-do beside the month shows the day picked there.
+    fn follow_day(&mut self) -> Result<()> {
+        if !self.joined() {
+            return Ok(());
+        }
+        let day = self.views.calendar.as_ref().and_then(Calendar::picked);
+        if let Some(view) = &mut self.views.todo {
+            view.look_at(&self.ui, day)?;
+        }
+        // A task may have been finished with on the way.
+        self.plan()
     }
 
     /// Widths of the music and AI parts of the wide bar.
@@ -849,23 +931,28 @@ impl App {
             music.lead(&self.ui)?;
         }
         let sings = kind == Kind::Music && self.views.music.as_ref().is_some_and(Music::sings);
+        // Opening is never narrower than the closed bar, so what is in the card
+        // spreads to that. A split bar is not placed this way.
+        let full = if self.split() { EXPANDED_WIDTH } else { EXPANDED_WIDTH.max(self.rested) };
+        let month = kind == Kind::Calendar && self.joined();
         let card = camera.map(|c| {
             let reach = self.reach(c.width);
             let both = self.state.sides() == (true, true);
             // A question or a piece of news has both sides to itself.
             let sung = self.state.paired && self.views.music.as_ref().is_some_and(Music::sings);
             Opened { pair: self.state.paired, sung, ..opened(reach, both) }
-        }).or((beside && sings).then(|| song(self.rested)));
+        }).or((beside && sings).then(|| song(self.rested))).or(month.then(|| agenda(full)));
         let column = |from, width| Column { from, width };
         let half = SONG_WIDTH.max(self.rested) / 2.0;
-        // Opening is never narrower than the closed bar, so what is in the card
-        // spreads to that. A split bar is not placed this way.
-        let full = if self.split() { EXPANDED_WIDTH } else { EXPANDED_WIDTH.max(self.rested) };
         let at = match card {
             Some(o) if o.pair => {
                 let middle = CANVAS.0 / 2.0;
                 let right = column(middle, o.from + o.width - middle);
                 [(Kind::Music, Some(column(o.from, middle - o.from))), (Kind::Ai, Some(right))]
+            }
+            Some(o) if o.month => {
+                let half = o.width / 2.0;
+                [(Kind::Calendar, Some(column(o.from, half))), (Kind::Todo, Some(column(o.from + half, half)))]
             }
             Some(o) if o.sung => [(kind, Some(column(o.from, half))), (kind, None)],
             _ => {
@@ -892,10 +979,21 @@ impl App {
         Some(if card.sung || card.from + x < CANVAS.0 / 2.0 { Kind::Music } else { Kind::Ai })
     }
 
+    /// Of an open card that shows two views, the one at `x`.
+    fn part(&self, x: f32) -> Option<Kind> {
+        if let Some(o) = self.opened.filter(|o| o.month) {
+            return Some(if x < o.width / 2.0 { Kind::Calendar } else { Kind::Todo });
+        }
+        self.side(x)
+    }
+
     /// Where the view of `kind` starts within the open card.
     fn inset(&self, kind: Kind) -> f32 {
-        let right = self.opened.filter(|o| o.pair && kind == Kind::Ai);
-        right.map_or(0.0, |o| CANVAS.0 / 2.0 - o.from)
+        match self.opened {
+            Some(o) if o.pair && kind == Kind::Ai => CANVAS.0 / 2.0 - o.from,
+            Some(o) if o.month && kind == Kind::Todo => o.width / 2.0,
+            _ => 0.0,
+        }
     }
 
     fn size(&mut self, view: View) -> (f32, f32) {
@@ -941,6 +1039,11 @@ impl App {
                 if own + music + ai > 0.0 { (own + music + ai, PILL) } else { IDLE }
             }
             View::Expanded(kind) => {
+                if let Some(card) = self.opened.filter(|o| o.month) {
+                    // As tall as the taller of the two.
+                    let mut tall = |kind| self.views.get(kind).map_or(0.0, |a| a.size(Form::Expanded).1);
+                    return (card.width, tall(Kind::Calendar).max(tall(Kind::Todo)));
+                }
                 let (w, h) = self.views.get(kind).map_or(IDLE, |a| a.size(Form::Expanded));
                 (self.opened.filter(|o| o.sung && !o.pair).map_or(w, |o| o.width), h)
             }
@@ -972,6 +1075,7 @@ impl App {
         // Split, they are part of the two sides, not a length of their own.
         let own = if split { 0.0 } else { self.extras.width() };
         self.state.extra = self.extras.width() + self.extras_right.width() > 0.0;
+        self.keep_launcher()?;
         let view = self.state.view();
         self.opened = self.lay_out(view)?;
         let card = self.opened;
@@ -1032,13 +1136,14 @@ impl App {
                 }
                 _ => (Form::Bar(first), Form::Bar(second)),
             };
-            for kind in [Kind::Music, Kind::Ai, Kind::Notice, Kind::Call, Kind::Run, Kind::Connect, Kind::Focus, Kind::Todo, Kind::Calendar, Kind::Clips, Kind::Status, Kind::Memory, Kind::Plugin, Kind::Pet, Kind::Reminder, Kind::Update, Kind::Menu] {
+            for kind in [Kind::Music, Kind::Ai, Kind::Notice, Kind::Call, Kind::Run, Kind::Connect, Kind::Focus, Kind::Todo, Kind::Calendar, Kind::Clips, Kind::Shelf, Kind::Status, Kind::Memory, Kind::Launcher, Kind::Plugin, Kind::Pet, Kind::Reminder, Kind::Update, Kind::Menu] {
                 if let Some(a) = self.views.get(kind) {
                     let form = match (view, kind) {
                         (View::Bar { music: true, .. }, Kind::Music) => music_part,
                         (View::Bar { ai: true, .. }, Kind::Ai) => ai_part,
                         (_, Kind::Ai) if card.is_some_and(|o| o.sung) => Form::Hidden,
                         (_, Kind::Music | Kind::Ai) if card.is_some_and(|o| o.pair) => Form::Expanded,
+                        (_, Kind::Todo) if card.is_some_and(|o| o.month) => Form::Expanded,
                         _ => shown.filter(|s| s.0 == kind).map_or(Form::Hidden, |s| s.1),
                     };
                     a.arrange(&self.ui, form)?;
@@ -1054,13 +1159,14 @@ impl App {
             self.windows.place()?;
         }
 
-        let halves = card.is_some_and(|o| o.pair || o.sung);
+        let halves = card.is_some_and(|o| o.pair || o.sung || o.month);
         if halves {
             let tall = (size.1 - below - SEAM_GAP * 2.0).max(1.0);
-            if tall != self.ruled {
-                self.ruled = tall;
+            let seam = card.filter(|o| o.month).map_or(CANVAS.0 / 2.0, |o| o.from + o.width / 2.0);
+            if (tall, seam) != self.ruled {
+                self.ruled = (tall, seam);
                 self.seam.resize(&self.ui, (1.0, tall))?;
-                self.seam.visual.SetOffset(self.ui.v3((CANVAS.0 / 2.0 - 0.5, SEAM_GAP)))?;
+                self.seam.visual.SetOffset(self.ui.v3((seam - 0.5, SEAM_GAP)))?;
                 self.seam.redraw(&self.ui, |c| c.line((0.5, 0.0), (0.5, tall), 1.0, &c.white(0.12)?))?;
             }
         }
@@ -1175,7 +1281,6 @@ impl App {
         self.drawn = (from, end, size.1);
         self.area = if open && self.hover { cover(old, self.drawn) } else { self.drawn };
         self.watch();
-        #[cfg(target_os = "macos")]
         self.follow_look();
         // Out of the way means that even clicks at the very top get through.
         let gone = self.gone();
@@ -1246,7 +1351,7 @@ impl App {
 
     /// Shows the pet's mood, and looks again when that will change.
     fn follow_pet(&mut self) -> Result<()> {
-        let seen = self.perch.is_some() && !self.unseen();
+        let seen = self.perch.is_some() && !self.still();
         let now = Instant::now();
         let acts = self.pet.as_ref().filter(|_| self.ui.motion).map_or(&[][..], Pet::acts);
         let mood = self.mind.look(now, seen, acts);
@@ -1273,9 +1378,8 @@ impl App {
 
     /// Looking a few times a second keeps the processor from resting, so only
     /// while auto hide or the edge of the screen depends on it.
-    #[cfg(target_os = "macos")]
     fn follow_look(&mut self) {
-        let waiting = self.config.hide != Hide::Off || self.state.away() || (self.config.edge && self.gone());
+        let waiting = !self.asleep() && (self.config.hide != Hide::Off || self.state.away() || (self.config.edge && self.gone()));
         let every = if waiting { LOOK } else { GLANCE };
         if every != self.looking {
             self.looking = every;
@@ -1300,13 +1404,43 @@ impl App {
         self.fullscreen && !self.config.fullscreen
     }
 
+    /// Nobody can see the screen.
+    fn asleep(&self) -> bool {
+        self.dark || self.locked
+    }
+
+    /// Nothing has to move, as nobody sees it. Alerts come all the same.
+    fn still(&self) -> bool {
+        self.unseen() || self.asleep()
+    }
+
+    /// The screen went dark or came back, or the computer was locked or unlocked.
+    fn sleeps(&mut self, dark: bool, locked: bool) -> Result<()> {
+        let was = self.asleep();
+        (self.dark, self.locked) = (dark, locked);
+        if self.asleep() == was {
+            return Ok(());
+        }
+        self.watch();
+        self.follow_music();
+        self.follow_pet()?;
+        self.follow_look();
+        if was {
+            self.look()?;
+            self.measure()
+        } else {
+            self.stop(Timer::Memory);
+            Ok(())
+        }
+    }
+
     /// Runs the clock and the audio meter only while they are visible.
     fn follow_music(&self) {
         let music = self.views.music.as_ref();
-        let heard = music.filter(|m| !self.unseen() && m.wants_levels());
+        let heard = music.filter(|m| !self.still() && m.wants_levels());
         self.levels.set(heard.map(|m| m.track().app.as_str()));
         match music.and_then(Music::next_tick) {
-            Some(after) if !self.unseen() => self.start(Timer::Tick, after),
+            Some(after) if !self.still() => self.start(Timer::Tick, after),
             _ => self.stop(Timer::Tick),
         }
     }
@@ -1384,6 +1518,8 @@ impl App {
                         view.frame(&self.ui, frame)?;
                     }
                 }
+                Event::Dark(dark) => self.sleeps(dark, self.locked)?,
+                Event::Locked(locked) => self.sleeps(self.dark, locked)?,
                 Event::PowerMode(mode) => {
                     let change = self.power.mode(mode, Instant::now());
                     if let Some(change) = change.filter(|_| self.config.power) {
@@ -1425,10 +1561,14 @@ impl App {
                 #[cfg(target_os = "linux")]
                 Event::Desktop(news) => self.desktop(news)?,
                 Event::Picture(got) => self.pictured(got.map(|p| *p))?,
-                Event::Reel(frame) => self.reeled(&frame)?,
+                Event::Reel(frame) => self.reeled(*frame)?,
                 Event::Behind(Pane::Settings, shot) => {
                     if let Some(settings) = &mut self.settings {
                         settings.show_behind(&self.ui, shot)?;
+                    }
+                    #[cfg(windows)]
+                    if let Some(behind) = &self.behind_settings {
+                        behind.done();
                     }
                 }
                 Event::Behind(Pane::Island, shot) => {
@@ -1439,12 +1579,24 @@ impl App {
                         self.main.seen(real)?;
                         self.bubble.seen(real)?;
                     }
+                    #[cfg(windows)]
+                    if let Some(behind) = &self.behind {
+                        behind.done();
+                    }
                 }
                 Event::Clip(clip) => {
                     // It may have been on its way when this was switched off.
                     if let Some(view) = self.views.clips.as_mut().filter(|_| self.config.clip_card) {
                         view.add(&self.ui, *clip)?;
                         self.clips_changed()?;
+                    }
+                }
+                Event::Shelf(news) => self.shelf(news)?,
+                Event::Phone(news) => self.phoned(news)?,
+                Event::PhoneFolder(folder) => self.folder_chosen(folder)?,
+                Event::Launcher(news) => {
+                    if let Some(view) = &mut self.views.launcher {
+                        view.news(&self.ui, news)?;
                     }
                 }
                 Event::Dropped => self.dropped()?,
@@ -1551,7 +1703,7 @@ impl App {
 
     fn typing(&self) -> bool {
         self.views.ai.as_ref().is_some_and(Ai::typing) || self.views.todo.as_ref().is_some_and(Todo::typing)
-            || self.views.clips.as_ref().is_some_and(Clips::typing)
+            || self.views.clips.as_ref().is_some_and(Clips::typing) || self.views.launcher.as_ref().is_some_and(Launcher::typing)
     }
 
     fn typed(&mut self, unit: u16) -> Result<()> {
@@ -1561,6 +1713,8 @@ impl App {
                     view.paste(&self.ui, &text)?;
                 }
             }
+            // One added to another day has a time.
+            self.plan()?;
             // A task more makes the card taller.
             return self.refresh();
         }
@@ -1576,6 +1730,14 @@ impl App {
                 self.start(Timer::Close, CLOSE);
             }
             return self.refresh();
+        }
+        if let Some(view) = self.views.launcher.as_mut().filter(|v| v.typing()) {
+            if view.key(&self.ui, unit)? {
+                if let Some(text) = window::clipboard(self.windows.input) {
+                    view.paste(&self.ui, &text)?;
+                }
+            }
+            return self.launcher_wanted();
         }
         let Some(view) = &mut self.views.ai else { return Ok(()) };
         let asked = view.has_asks();
@@ -1603,6 +1765,9 @@ impl App {
             view.stop_typing(&self.ui)?;
         }
         if let Some(view) = self.views.clips.as_mut().filter(|v| v.typing()) {
+            view.stop_typing(&self.ui)?;
+        }
+        if let Some(view) = self.views.launcher.as_mut().filter(|v| v.typing()) {
             view.stop_typing(&self.ui)?;
         }
         if !self.hover {
@@ -1651,6 +1816,47 @@ impl App {
         }
     }
 
+    /// Makes the launcher once it is first needed, as many never open it.
+    fn keep_launcher(&mut self) -> Result<()> {
+        if self.views.launcher.is_none() && self.state.view() == View::Expanded(Kind::Launcher) {
+            let mut view = Launcher::new(&self.ui, &self.main, &self.bubble)?;
+            view.set_pins(&self.ui, &self.config.launcher_pins)?;
+            self.views.launcher = Some(view);
+        }
+        Ok(())
+    }
+
+    /// Pins an app in the launcher, after those that are, or takes its pin off.
+    fn pin_app(&mut self, id: String) -> Result<()> {
+        let pins = &mut self.config.launcher_pins;
+        match pins.iter().position(|p| *p == id) {
+            Some(at) => _ = pins.remove(at),
+            // They are saved on one line, with this between them.
+            None if id.contains(['|', '\n', '\r']) => return Ok(()),
+            None => pins.push(id),
+        }
+        if let Some(view) = &mut self.views.launcher {
+            view.set_pins(&self.ui, &self.config.launcher_pins)?;
+        }
+        self.save_config();
+        Ok(())
+    }
+
+    /// Starts the app that was chosen, and closes the launcher after.
+    fn launcher_wanted(&mut self) -> Result<()> {
+        match self.views.launcher.as_mut().and_then(Launcher::take) {
+            Some(launcher::Want::Start(id)) => launch::start(&id),
+            Some(launcher::Want::Close) => {}
+            Some(launcher::Want::Pin(id)) => return self.pin_app(id),
+            None => return Ok(()),
+        }
+        self.state.close();
+        self.parked = os::pointer();
+        // Over an app the bar does not stay without the pointer.
+        self.start(Timer::Close, CALLED);
+        self.end_alert()
+    }
+
     /// What was dragged out is let go, wherever that was.
     fn dropped(&mut self) -> Result<()> {
         self.dragging = false;
@@ -1661,12 +1867,14 @@ impl App {
     /// Forgets that the button was held, which others are told of now.
     fn unpress(&mut self) -> Result<()> {
         (self.pressed, self.spent, self.press) = (false, false, None);
+        self.let_aim_go()?;
+        self.look_away()?;
         #[cfg(target_os = "linux")]
         os::let_go();
-        match self.views.clips.as_ref().and_then(|v| v.bead()) {
-            Some(bead) => bead.let_go(&self.ui),
-            None => Ok(()),
+        for bead in [self.views.clips.as_ref().and_then(|v| v.bead()), self.views.shelf.as_ref().and_then(|v| v.bead())].into_iter().flatten() {
+            bead.let_go(&self.ui)?;
         }
+        Ok(())
     }
 
     fn ask(&mut self, ask: ai::Ask) -> Result<()> {
@@ -1912,6 +2120,8 @@ impl App {
     fn can_show_alert(&self, kind: Kind) -> bool {
         let asks = self.views.ai.as_ref().is_some_and(|a| a.asking() || a.has_asks());
         let used = (self.hover || self.typing()) && matches!(self.state.view(), View::Expanded(k) if k != kind);
+        // Nor what files are about to be dropped on.
+        let used = used || (self.hauling && kind != Kind::Shelf);
         if kind == Kind::Ai { !used || asks } else { !(used || asks) }
     }
 
@@ -1997,6 +2207,8 @@ impl App {
         if self.battery.replace(now.level()) != Some(now.level()) && self.config.bar_battery {
             self.refresh()?;
         }
+        self.thrifty = now.thrifty();
+        self.watch();
         match self.power.look(now, self.config.low, Instant::now()) {
             Some(change) if self.config.power => self.status(Status::Power(change)),
             _ => Ok(()),
@@ -2027,7 +2239,10 @@ impl App {
             }
             self.beat += 1;
         }
-        self.start(Timer::Memory, Duration::from_secs(if open { 2 } else if live { 5 } else { 20 }));
+        // Again once someone can see it.
+        if !self.asleep() {
+            self.start(Timer::Memory, Duration::from_secs(if open { 2 } else if live { 5 } else { 20 }));
+        }
         self.refresh()
     }
 
@@ -2035,8 +2250,9 @@ impl App {
     fn look(&mut self) -> Result<()> {
         let wide = self.usual.max(IDLE.0);
         // The settings window is about the island, so it stays while the user
-        // is in there, and only then.
-        let shown = self.fullscreen || self.settings.is_some() && self.windows.in_front();
+        // is in there, and only then. A fullscreen app is one like any other: the
+        // island can be over it, but has to be called there too.
+        let shown = self.settings.is_some() && self.windows.in_front();
         let over = !shown
             && match self.config.hide {
                 Hide::Off => false,
@@ -2057,7 +2273,7 @@ impl App {
         let pressed = os::clicked();
         let zone = self.windows.on_screen(left(CALL), CALL, 1.0);
         let on = os::pointer().is_some_and(|(x, y)| y <= 1 && (zone.left..zone.right).contains(&x));
-        if !self.edge.look(on && self.config.edge && self.gone(), pressed) {
+        if !self.edge.look(on && self.config.edge && self.gone() && !self.unseen(), pressed) {
             return Ok(());
         }
         self.state.reveal();
@@ -2073,6 +2289,17 @@ impl App {
             return Ok(());
         }
         self.stop(Timer::Open);
+        // On a file of the shelf it is about that one.
+        if self.state.view() == View::Expanded(Kind::Shelf) && !self.pressed {
+            let top = self.below() + if self.state.peeking() { self.windows.top() } else { 0.0 };
+            let at = self.cursor().map(|(x, y)| (x + self.area.0 - self.start_x - self.inset(Kind::Shelf), y - top));
+            if let (Some((x, y)), Some(view)) = (at, &mut self.views.shelf) {
+                if view.look_there(&self.ui, x, y)? {
+                    self.look_away()?;
+                    return self.shelf_changed();
+                }
+            }
+        }
         if self.state.view() == View::Expanded(Kind::Menu) {
             self.state.close();
             return self.refresh();
@@ -2089,8 +2316,8 @@ impl App {
         let kind = match id {
             4 if !self.config.clip_card => return Ok(()),
             // The same key closes it again.
-            1 | 4 if match self.state.view() {
-                View::Expanded(kind) => id == 1 || kind == Kind::Clips,
+            1 | 4 | 5 if match self.state.view() {
+                View::Expanded(kind) => id == 1 || kind == if id == 4 { Kind::Clips } else { Kind::Launcher },
                 _ => false,
             } => {
                 self.state.close();
@@ -2100,7 +2327,7 @@ impl App {
             1 => {
                 self.state.reveal();
                 self.state.peek(true);
-                self.state.expand(None);
+                self.state.expand(self.shelf_first());
                 None
             }
             2 => {
@@ -2111,6 +2338,11 @@ impl App {
                 self.state.reveal();
                 self.state.peek(true);
                 Some(Kind::Clips)
+            }
+            5 => {
+                self.state.reveal();
+                self.state.peek(true);
+                Some(Kind::Launcher)
             }
             _ => {
                 let _ = self.player.send(media::Command::Toggle);
@@ -2123,6 +2355,12 @@ impl App {
         // A question that waits for an answer stays in front.
         if id == 4 && self.state.view() == View::Expanded(Kind::Clips) {
             if let Some(view) = &mut self.views.clips {
+                view.search(&self.ui)?;
+            }
+        }
+        if id == 5 && self.state.view() == View::Expanded(Kind::Launcher) {
+            self.keep_launcher()?;
+            if let Some(view) = &mut self.views.launcher {
                 view.search(&self.ui)?;
             }
         }
@@ -2340,8 +2578,11 @@ impl App {
                 }
                 m.set_players(&self.ui, players)?;
             }
+            let step = self.cover.on_track(None);
+            self.apply_cover_step(step, true)?;
             return self.refresh();
         };
+        let cover_step = self.cover.on_track(Some(&track));
         let (playing, key, public) = (track.playing, lyrics_key(&track), track.public);
         let known = self.views.music.as_ref().is_some_and(|m| lyrics_key(m.track()) == key);
         if self.config.lyrics && track.public && !known && track.length > 0.0 && !track.artist.is_empty() {
@@ -2368,7 +2609,20 @@ impl App {
         } else {
             self.start(Timer::Rest, REST);
         }
+        self.apply_cover_step(cover_step, true)?;
         self.refresh()
+    }
+
+    fn apply_cover_step(&mut self, (changed, timer): (bool, CoverTimer), animate: bool) -> Result<()> {
+        match timer {
+            CoverTimer::Keep => {}
+            CoverTimer::Start => self.start(Timer::Cover, COVER_GRACE),
+            CoverTimer::Stop => self.stop(Timer::Cover),
+        }
+        if changed && self.config.cover_colours && self.studio_draft.is_none() {
+            self.apply_line(animate)?;
+        }
+        Ok(())
     }
 
     fn rest(&mut self, resting: bool) {
@@ -2426,14 +2680,61 @@ impl App {
 
     /// Offers a pointer event to the open view.
     fn offer(&mut self, what: Pointer, x: f32, y: f32) -> Result<bool> {
-        let View::Expanded(kind) = self.state.view() else { return Ok(false) };
+        let View::Expanded(mut kind) = self.state.view() else { return Ok(false) };
+        // Of the month and the to-do, what was pressed keeps the pointer.
+        if self.opened.is_some_and(|o| o.month) {
+            if what == Pointer::Down {
+                self.grip = None;
+            }
+            kind = self.grip.or(self.part(x)).unwrap_or(kind);
+            self.grip = (what != Pointer::Up).then_some(kind);
+        }
         let from = self.inset(kind);
         let (x, y) = (x - from, y - self.below());
-        let view = self.views.get(kind);
-        let used = view.map_or(Ok(false), |a| a.pointer(&self.ui, what, x, y))?;
+        // Where the view starts on the canvas.
+        let start = from + self.start_x;
+        let target = self.views.get(kind).and_then(|a| a.target(x, y)).filter(|_| what == Pointer::Down);
+        if let Some(target) = target {
+            self.look_away()?;
+            let Some(view) = self.views.get(kind) else { return Ok(false) };
+            if let Some(bead) = view.bead_for(&target) {
+                bead.press_at(&self.ui, moved_by(target.area, start), target.round)?;
+            }
+            self.aim = Some(Aim { kind, target, at: (x, y) });
+        }
+        let mut what = what;
+        let aim = self.aim;
+        if let Some(aim) = aim.filter(|a| what == Pointer::Up || !a.target.own) {
+            match what {
+                // It counts once it is let go.
+                Pointer::Down => return Ok(true),
+                Pointer::Move => {
+                    if let Some(bead) = self.views.get(aim.kind).and_then(|a| a.bead_for(&aim.target)) {
+                        bead.follow(&self.ui, (start + x, y))?;
+                    }
+                    return Ok(true);
+                }
+                Pointer::Up => {
+                    self.let_aim_go()?;
+                    if !aim.target.own {
+                        // Moved away it is taken back, and what took its place was not meant.
+                        let there = self.views.get(kind).and_then(|a| a.target(aim.at.0, aim.at.1));
+                        if kind != aim.kind || !aim.target.near(x, y) || there.map(|t| t.key) != Some(aim.target.key) {
+                            return Ok(true);
+                        }
+                        what = Pointer::Down;
+                    }
+                }
+            }
+        }
+        // Where it was pressed, though it may be let go a little beside it.
+        let (x, y) = aim.filter(|a| what == Pointer::Down && !a.target.own).map_or((x, y), |a| a.at);
+        let used = self.views.get(kind).map_or(Ok(false), |a| a.pointer(&self.ui, what, x, y))?;
         if what != Pointer::Up {
-            if let Some(bead) = self.views.get(kind).and_then(|a| a.bead()) {
-                bead.follow(&self.ui, (from + x, y))?;
+            let on = aim.filter(|a| a.kind == kind).map(|a| a.target);
+            let bead = self.views.get(kind).and_then(|a| match on { Some(t) => a.bead_for(&t), None => a.bead() });
+            if let Some(bead) = bead {
+                bead.follow(&self.ui, (start + x, y))?;
             }
         }
         if what == Pointer::Down && kind == Kind::Todo && self.views.todo.as_ref().is_some_and(Todo::striking) {
@@ -2442,13 +2743,85 @@ impl App {
         if what == Pointer::Down && kind == Kind::Todo {
             self.plan()?;
         }
+        if kind == Kind::Calendar && what != Pointer::Move {
+            self.follow_day()?;
+        }
         if kind == Kind::Clips {
             self.clip_wanted();
+        }
+        if kind == Kind::Shelf {
+            self.shelf_wanted()?;
+        }
+        if kind == Kind::Launcher {
+            self.launcher_wanted()?;
         }
         Ok(used)
     }
 
+    /// The light goes from what the pointer was on.
+    fn look_away(&mut self) -> Result<()> {
+        let Some((kind, target)) = self.lit_up.take() else { return Ok(()) };
+        match self.views.get(kind).and_then(|a| a.bead_for(&target)) {
+            Some(bead) => bead.hover(&self.ui, None),
+            None => Ok(()),
+        }
+    }
+
+    /// Lights up what can be pressed at this place of the open card.
+    fn look_at(&mut self, x: f32, y: f32) -> Result<()> {
+        let View::Expanded(kind) = self.state.view() else { return self.look_away() };
+        if self.pressed || self.dragging || !self.on_island(x, y) {
+            return self.look_away();
+        }
+        let kind = self.part(x).unwrap_or(kind);
+        let (from, below) = (self.inset(kind), self.below());
+        let now = self.views.get(kind).and_then(|a| a.target(x - from, y - below)).map(|t| (kind, t));
+        if now == self.lit_up {
+            return Ok(());
+        }
+        // From one to the next on the same glass the light only moves.
+        let glass = |views: &mut Views, on: &(Kind, Target)| views.get(on.0).and_then(|a| a.bead_for(&on.1)).map(std::ptr::from_ref);
+        let same = match (&self.lit_up, &now) {
+            (Some(was), Some(is)) => glass(&mut self.views, was) == glass(&mut self.views, is),
+            _ => false,
+        };
+        if !same {
+            self.look_away()?;
+        }
+        self.lit_up = now;
+        if let Some((kind, target)) = now {
+            let start = from + self.start_x;
+            if let Some(bead) = self.views.get(kind).and_then(|a| a.bead_for(&target)) {
+                bead.hover(&self.ui, Some((moved_by(target.area, start), target.round)))?;
+            }
+        }
+        Ok(())
+    }
+
+    /// The same where the pointer is now, after what is below it changed.
+    fn look_again(&mut self) -> Result<()> {
+        let top = self.below() + if self.state.peeking() { self.windows.top() } else { 0.0 };
+        let below = self.below();
+        let at = self.cursor().map(|(x, y)| (x + self.area.0 - self.start_x, y - top + below)).filter(|_| self.hover);
+        let Some((x, y)) = at else { return self.look_away() };
+        if !self.pressed && self.state.view() == View::Expanded(Kind::Shelf) && self.on_island(x, y) {
+            self.offer(Pointer::Move, x, y)?;
+        }
+        self.look_at(x, y)
+    }
+
+    /// What was held down springs back.
+    fn let_aim_go(&mut self) -> Result<()> {
+        let Some(aim) = self.aim.take() else { return Ok(()) };
+        match self.views.get(aim.kind).and_then(|a| a.bead_for(&aim.target)) {
+            Some(bead) => bead.let_go(&self.ui),
+            None => Ok(()),
+        }
+    }
+
     fn down(&mut self, x: f32, y: f32) -> Result<()> {
+        // In case the last press never ended.
+        self.let_aim_go()?;
         // Nothing can be dragged still when the button goes down.
         self.dragging = false;
         self.pressed = true;
@@ -2476,6 +2849,14 @@ impl App {
         let asked = self.views.ai.as_ref().is_some_and(Ai::has_asks);
         self.spent = self.offer(Pointer::Down, x, y)?;
         self.press = os::pointer().filter(|_| !self.spent);
+        if self.aim.is_some_and(|a| !a.target.own) {
+            return Ok(());
+        }
+        self.pressed_on(asked)
+    }
+
+    /// Does what a press on the open view asked for.
+    fn pressed_on(&mut self, asked: bool) -> Result<()> {
         self.focus_changed();
         if let Some((id, done)) = self.views.reminder.as_mut().and_then(Reminder::take) {
             return self.reminded(id, done);
@@ -2502,8 +2883,9 @@ impl App {
             return if self.pull.pulling() { self.give(24) } else { Ok(()) };
         }
         self.light(self.on_gear(x, y))?;
+        self.look_at(x, y)?;
         // Settings light up the row under the pointer.
-        if self.pressed || self.state.view() == View::Expanded(Kind::Menu) {
+        if self.pressed || matches!(self.state.view(), View::Expanded(Kind::Menu | Kind::Shelf | Kind::Launcher)) {
             self.offer(Pointer::Move, x, y)?;
             if self.dragging {
                 // The island makes way for where it is dropped.
@@ -2659,9 +3041,16 @@ impl App {
         if let Some(menu) = &mut self.views.menu {
             menu.unhover(&self.ui)?;
         }
+        if let Some(shelf) = &mut self.views.shelf {
+            shelf.unhover(&self.ui)?;
+        }
+        if let Some(launcher) = &mut self.views.launcher {
+            launcher.unhover(&self.ui)?;
+        }
         self.hover = false;
         self.petted = false;
         self.light(false)?;
+        self.look_away()?;
         if self.press.is_none() {
             self.relax(0.0)?;
         }
@@ -2675,15 +3064,21 @@ impl App {
             return Ok(());
         }
         let asked = self.views.ai.as_ref().is_some_and(Ai::has_asks);
+        let waited = self.aim.is_some_and(|a| !a.target.own);
         self.offer(Pointer::Up, x, y)?;
         // Of whichever view, as another one may be on show by now.
-        for kind in [Kind::Music, Kind::Ai, Kind::Focus, Kind::Todo, Kind::Calendar, Kind::Clips, Kind::Call, Kind::Plugin] {
+        for kind in [Kind::Music, Kind::Ai, Kind::Focus, Kind::Todo, Kind::Calendar, Kind::Clips, Kind::Shelf, Kind::Launcher, Kind::Call, Kind::Plugin] {
             if let Some(bead) = self.views.get(kind).and_then(|a| a.bead()) {
                 bead.let_go(&self.ui)?;
             }
         }
         let tapped = self.pressed && !self.spent;
         self.pressed = false;
+        if waited {
+            self.press = None;
+            self.pressed_on(asked)?;
+            return self.look_again();
+        }
         if asked && !self.views.ai.as_ref().is_some_and(Ai::has_asks) {
             // That was the last question.
             self.press = None;
@@ -2708,12 +3103,16 @@ impl App {
                 View::Expanded(kind) => Some(kind),
                 _ => self.under(x),
             };
+            if kind == Some(Kind::Notice) && self.views.notice.as_ref().is_some_and(Notice::sent) {
+                return self.show_sent();
+            }
             if let Some(a) = kind.and_then(|k| self.views.get(k)) {
                 a.open();
                 return self.end_alert();
             }
         }
-        self.refresh()
+        self.refresh()?;
+        self.look_again()
     }
 
     /// Opens what is under the pointer.
@@ -2734,7 +3133,7 @@ impl App {
             }
         }
         let under = self.cursor().and_then(|(x, _)| self.under(x));
-        self.state.expand(under);
+        self.state.expand(self.shelf_first().or(under));
         self.refresh()
     }
 
@@ -2785,6 +3184,10 @@ impl App {
                 self.rest(true);
                 self.refresh()?;
             }
+        } else if id == Timer::Cover as usize {
+            self.stop(Timer::Cover);
+            let changed = self.cover.on_grace_expired();
+            self.apply_cover_step((changed, CoverTimer::Keep), true)?;
         } else if id == Timer::Cross as usize {
             self.stop(Timer::Cross);
             if let Some(view) = &mut self.views.todo {
@@ -2799,7 +3202,7 @@ impl App {
             self.open_now()?;
         } else if id == Timer::Close as usize {
             // A slider being dragged keeps the island open.
-            if !self.pressed && !self.hover && !self.typing() {
+            if !self.pressed && !self.hover && !self.typing() && !self.dialing() {
                 self.stop(Timer::Close);
                 self.parked = os::pointer();
                 self.state.close();
@@ -2813,6 +3216,16 @@ impl App {
                 let speed = self.pull.speed();
                 self.pull = Pull::default();
                 self.relax(speed)?;
+            }
+            // Something else comes to rest below the pointer.
+            let rolls = match self.state.view() {
+                View::Expanded(kind) => self.views.get(kind).is_some_and(|a| a.rolls()),
+                _ => false,
+            };
+            if rolls {
+                self.start(Timer::Quiet, Duration::from_millis(80));
+            } else {
+                self.look_again()?;
             }
         } else if id == Timer::Look as usize {
             // Drawing takes about 4 MB that stay until they are handed back.
@@ -2857,7 +3270,7 @@ impl App {
             self.refresh()?;
         } else if id == Timer::Alert as usize {
             // While being read or waiting for an answer, look again shortly.
-            if self.hover || self.typing() || self.views.ai.as_ref().is_some_and(Ai::has_asks) {
+            if self.hover || self.typing() || self.dialing() || self.views.ai.as_ref().is_some_and(Ai::has_asks) {
                 if self.hover {
                     self.errand.forget();
                 }
@@ -2904,6 +3317,8 @@ impl App {
         // may replace what the user has the pointer on.
         let asks = self.views.ai.as_ref().is_some_and(|a| a.asking() || a.has_asks());
         let used = (self.hover || self.typing()) && matches!(self.state.view(), View::Expanded(k) if k != kind);
+        // Nor what files are about to be dropped on.
+        let used = used || (self.hauling && kind != Kind::Shelf);
         if if kind == Kind::Ai { used && !asks } else { used || asks } {
             self.later.retain(|k| *k != kind);
             self.later.push(kind);
@@ -2952,13 +3367,13 @@ impl App {
                 // With two sides, the one under the pointer scrolls.
                 let top = self.below() + if self.state.peeking() { self.windows.top() } else { 0.0 };
                 let at = self.cursor().map(|(x, y)| (x + self.area.0 - self.start_x, y - top));
-                let kind = at.and_then(|(x, _)| self.side(x)).unwrap_or(kind);
+                let kind = at.and_then(|(x, _)| self.part(x)).unwrap_or(kind);
                 let from = self.inset(kind);
                 let view = self.views.get(kind).filter(|a| at.is_none_or(|(x, y)| a.scrolls_at(x - from, y)));
                 if view.map_or(Ok(false), |a| a.scroll(&self.ui, -delta * 0.4))? {
                     // The rest of this gesture must not close the island.
                     self.pull.take(now);
-                    return Ok(());
+                    return self.look_away();
                 }
             }
         }
@@ -2978,6 +3393,19 @@ impl App {
     }
 }
 
+/// Something that is held down: in which view, and where that was pressed.
+#[derive(Clone, Copy)]
+struct Aim {
+    kind: Kind,
+    target: Target,
+    at: (f32, f32),
+}
+
+/// An area of a view on the canvas, where that view starts at `by`.
+fn moved_by((x, y, w, h): (f32, f32, f32, f32), by: f32) -> (f32, f32, f32, f32) {
+    (x + by, y, w, h)
+}
+
 /// Identifies a song across updates. Length matters because it arrives late.
 fn lyrics_key(t: &media::Track) -> String {
     format!("{}\n{}\n{}", t.title, t.artist, t.length.round())
@@ -2989,6 +3417,87 @@ fn moves(config: &Config) -> bool {
         Motion::On => true,
         Motion::Off => false,
     }
+}
+
+/// Matches `media::GRACE` so brief pauses or buffering during track transitions
+/// do not flicker back to the theme's own outline/light colour.
+const COVER_GRACE: Duration = Duration::from_secs(2);
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum CoverTimer {
+    Keep,
+    Start,
+    Stop,
+}
+
+/// Tracks the dynamic cover accent across track changes and brief pauses.
+#[derive(Default)]
+struct CoverState {
+    accent: Option<(f32, f32, f32)>,
+    grace: bool,
+}
+
+impl CoverState {
+    /// Updates state for a new media snapshot. Returns `(accent_changed, timer_action)`.
+    fn on_track(&mut self, track: Option<&media::Track>) -> (bool, CoverTimer) {
+        let Some(track) = track else {
+            return (self.clear(), CoverTimer::Stop);
+        };
+        let Some(art) = track.art.as_ref() else {
+            return (self.clear(), CoverTimer::Stop);
+        };
+        if track.playing {
+            self.grace = false;
+            let changed = self.accent != Some(art.accent);
+            self.accent = Some(art.accent);
+            return (changed, CoverTimer::Stop);
+        }
+        // Temporarily paused/stopped with artwork present: hold the current
+        // colour briefly so track transitions do not flicker through theme.line.
+        if self.accent.is_some() {
+            if self.grace {
+                (false, CoverTimer::Keep)
+            } else {
+                self.grace = true;
+                (false, CoverTimer::Start)
+            }
+        } else {
+            (false, CoverTimer::Stop)
+        }
+    }
+
+    fn on_grace_expired(&mut self) -> bool {
+        self.clear()
+    }
+
+    fn clear(&mut self) -> bool {
+        self.grace = false;
+        self.accent.take().is_some()
+    }
+}
+
+/// Resolves the runtime outline/light colour without mutating the saved theme.
+fn effective_line(enabled: bool, accent: Option<(f32, f32, f32)>, paper: bool, fallback: [u8; 3]) -> [u8; 3] {
+    if !enabled {
+        return fallback;
+    }
+    accent.and_then(|a| crate::theme::cover_line(a, paper)).unwrap_or(fallback)
+}
+
+/// Resolves the runtime background tint colour without mutating the saved theme.
+/// Background tint only applies when both `cover_colours` and `cover_tint` are enabled.
+fn effective_tint(
+    cover_colours: bool,
+    cover_tint: bool,
+    strength: u32,
+    accent: Option<(f32, f32, f32)>,
+    paper: bool,
+    fallback: [u8; 3],
+) -> [u8; 3] {
+    if !cover_colours || !cover_tint {
+        return fallback;
+    }
+    accent.and_then(|a| crate::theme::cover_tint(a, fallback, strength, paper)).unwrap_or(fallback)
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -3060,6 +3569,7 @@ fn tool_wanted(config: &Config, tool: usize) -> bool {
         0 => config.hooked,
         1 => config.logged,
         2 => config.agent,
+        3 => config.plugged,
         _ => false,
     }
 }
@@ -3260,8 +3770,9 @@ mod tests {
 
     #[test]
     fn external_disable_stops_tool_zero_events_and_reconnect() {
-        let enabled = Config { hooked: true, logged: true, agent: true, ..Config::default() };
-        assert!((0..3).all(|tool| tool_wanted(&enabled, tool)));
+        let enabled = Config { hooked: true, logged: true, agent: true, plugged: true, ..Config::default() };
+        assert!((0..ai::TOOLS.len()).all(|tool| tool_wanted(&enabled, tool)));
+        assert!(!tool_wanted(&Config { plugged: false, ..enabled.clone() }, 3) && !tool_wanted(&enabled, ai::TOOLS.len()));
 
         // Disabling tool 0 in settings.txt blocks incoming events immediately,
         // even if hook removal failed.
@@ -3329,5 +3840,134 @@ mod tests {
         assert_eq!(q.len(), GITHUB_QUEUE_CAP);
         assert_eq!(q.front().unwrap().pr_id, "m5");
         assert_eq!(q.back().unwrap().pr_id, "m24");
+    }
+
+    #[test]
+    fn cover_colours_follow_playing_artwork_and_restore_theme_line() {
+        let theme_line = [25, 120, 220];
+        let art = |accent| Some(Arc::new(media::Art { pixels: vec![0; 4], side: 1, accent }));
+        let red_accent = (0.95, 0.20, 0.25);
+        let blue_accent = (0.20, 0.60, 0.95);
+        let mut cover = CoverState::default();
+
+        // Initially no track -> falls back to theme line.
+        assert_eq!(cover.on_track(None), (false, CoverTimer::Stop));
+        assert_eq!(effective_line(true, cover.accent, false, theme_line), theme_line);
+
+        // Track playing with artwork -> uses cover colour when enabled, theme line when disabled.
+        let song_red = media::Track::sample(true, art(red_accent));
+        assert_eq!(cover.on_track(Some(&song_red)), (true, CoverTimer::Stop));
+        assert_eq!(effective_line(true, cover.accent, false, theme_line), [242, 51, 64]);
+        assert_eq!(effective_line(false, cover.accent, false, theme_line), theme_line);
+
+        // Ordinary refresh with identical artwork does not trigger an update.
+        assert_eq!(cover.on_track(Some(&song_red)), (false, CoverTimer::Stop));
+
+        // Brief pause during track transition holds the previous colour and starts grace timer.
+        let paused_red = media::Track::sample(false, art(red_accent));
+        assert_eq!(cover.on_track(Some(&paused_red)), (false, CoverTimer::Start));
+        assert_eq!(effective_line(true, cover.accent, false, theme_line), [242, 51, 64]);
+
+        // Repeated paused updates keep the existing grace timer without resetting it.
+        assert_eq!(cover.on_track(Some(&paused_red)), (false, CoverTimer::Keep));
+
+        // Next track arrives before grace expires -> stops timer and transitions directly to new colour.
+        let song_blue = media::Track::sample(true, art(blue_accent));
+        assert_eq!(cover.on_track(Some(&song_blue)), (true, CoverTimer::Stop));
+        assert_eq!(effective_line(true, cover.accent, false, theme_line), [51, 153, 242]);
+
+        // Persistent pause expires grace timer -> restores theme line.
+        let paused_blue = media::Track::sample(false, art(blue_accent));
+        assert_eq!(cover.on_track(Some(&paused_blue)), (false, CoverTimer::Start));
+        assert!(cover.on_grace_expired());
+        assert_eq!(effective_line(true, cover.accent, false, theme_line), theme_line);
+
+        // Already paused on startup with artwork stays on theme line.
+        assert_eq!(cover.on_track(Some(&paused_red)), (false, CoverTimer::Stop));
+        assert_eq!(effective_line(true, cover.accent, false, theme_line), theme_line);
+
+        // Resume restores cover colour.
+        assert_eq!(cover.on_track(Some(&song_red)), (true, CoverTimer::Stop));
+        assert_eq!(effective_line(true, cover.accent, false, theme_line), [242, 51, 64]);
+
+        // Track with missing artwork clears immediately (no grace hold).
+        let no_art = media::Track::sample(true, None);
+        assert_eq!(cover.on_track(Some(&no_art)), (true, CoverTimer::Stop));
+        assert_eq!(effective_line(true, cover.accent, false, theme_line), theme_line);
+
+        // Even while paused in grace, switching to a track without artwork clears immediately.
+        assert_eq!(cover.on_track(Some(&song_red)), (true, CoverTimer::Stop));
+        assert_eq!(cover.on_track(Some(&paused_red)), (false, CoverTimer::Start));
+        let paused_no_art = media::Track::sample(false, None);
+        assert_eq!(cover.on_track(Some(&paused_no_art)), (true, CoverTimer::Stop));
+        assert_eq!(effective_line(true, cover.accent, false, theme_line), theme_line);
+
+        // Player disappearing / stopped (None) clears immediately.
+        assert_eq!(cover.on_track(Some(&song_red)), (true, CoverTimer::Stop));
+        assert_eq!(cover.on_track(None), (true, CoverTimer::Stop));
+        assert_eq!(effective_line(true, cover.accent, false, theme_line), theme_line);
+
+        // Greyscale cover fallback restores theme line.
+        let grey = media::Track::sample(true, art((1.0, 1.0, 1.0)));
+        assert_eq!(cover.on_track(Some(&grey)), (true, CoverTimer::Stop));
+        assert_eq!(effective_line(true, cover.accent, false, theme_line), theme_line);
+    }
+
+    #[test]
+    fn cover_tint_respects_flags_pause_grace_and_fallbacks() {
+        let theme_line = [25, 120, 220];
+        let theme_tint = [0, 0, 0];
+        let art = |accent| Some(Arc::new(media::Art { pixels: vec![0; 4], side: 1, accent }));
+        let red_accent = (0.95, 0.20, 0.25);
+        let blue_accent = (0.20, 0.60, 0.95);
+        let mut cover = CoverState::default();
+
+        // Playing red song: background tint follows cover only when both flags are enabled.
+        let song_red = media::Track::sample(true, art(red_accent));
+        assert_eq!(cover.on_track(Some(&song_red)), (true, CoverTimer::Stop));
+        let red_tint_20 = crate::theme::cover_tint(red_accent, theme_tint, 20, false).unwrap();
+        let red_tint_50 = crate::theme::cover_tint(red_accent, theme_tint, 50, false).unwrap();
+        let red_tint_100 = crate::theme::cover_tint(red_accent, theme_tint, 100, false).unwrap();
+        assert_ne!(red_tint_20, theme_tint);
+        // Background tint off: border still updates, background stays at theme base.
+        assert_eq!(effective_line(true, cover.accent, false, theme_line), [242, 51, 64]);
+        assert_eq!(effective_tint(true, false, 100, cover.accent, false, theme_tint), theme_tint);
+        // Master dynamic colours off: neither border nor background tint applies.
+        assert_eq!(effective_line(false, cover.accent, false, theme_line), theme_line);
+        assert_eq!(effective_tint(false, true, 100, cover.accent, false, theme_tint), theme_tint);
+        // Intensity 0%, 20%, 50%, 100% update background without changing dynamic outline colour.
+        assert_eq!(effective_tint(true, true, 0, cover.accent, false, theme_tint), theme_tint);
+        assert_eq!(effective_tint(true, true, 20, cover.accent, false, theme_tint), red_tint_20);
+        assert_eq!(effective_tint(true, true, 50, cover.accent, false, theme_tint), red_tint_50);
+        assert_eq!(effective_tint(true, true, 100, cover.accent, false, theme_tint), red_tint_100);
+        assert_eq!(red_tint_100, [242, 51, 64]);
+        assert_eq!(effective_line(true, cover.accent, false, theme_line), [242, 51, 64]);
+
+        // Brief pause holds previous tint; next track transitions directly to new tint.
+        let paused_red = media::Track::sample(false, art(red_accent));
+        assert_eq!(cover.on_track(Some(&paused_red)), (false, CoverTimer::Start));
+        assert_eq!(effective_tint(true, true, 20, cover.accent, false, theme_tint), red_tint_20);
+        let song_blue = media::Track::sample(true, art(blue_accent));
+        assert_eq!(cover.on_track(Some(&song_blue)), (true, CoverTimer::Stop));
+        let blue_tint = crate::theme::cover_tint(blue_accent, theme_tint, 20, false).unwrap();
+        assert_eq!(effective_tint(true, true, 20, cover.accent, false, theme_tint), blue_tint);
+
+        // Grace expiry restores theme background.
+        let paused_blue = media::Track::sample(false, art(blue_accent));
+        assert_eq!(cover.on_track(Some(&paused_blue)), (false, CoverTimer::Start));
+        assert!(cover.on_grace_expired());
+        assert_eq!(effective_tint(true, true, 20, cover.accent, false, theme_tint), theme_tint);
+
+        // Missing artwork, stopped player (None), and greyscale/invalid covers restore theme background.
+        assert_eq!(cover.on_track(Some(&song_red)), (true, CoverTimer::Stop));
+        assert_eq!(cover.on_track(Some(&media::Track::sample(true, None))), (true, CoverTimer::Stop));
+        assert_eq!(effective_tint(true, true, 20, cover.accent, false, theme_tint), theme_tint);
+
+        assert_eq!(cover.on_track(Some(&song_red)), (true, CoverTimer::Stop));
+        assert_eq!(cover.on_track(None), (true, CoverTimer::Stop));
+        assert_eq!(effective_tint(true, true, 20, cover.accent, false, theme_tint), theme_tint);
+
+        assert_eq!(cover.on_track(Some(&media::Track::sample(true, art((0.5, 0.5, 0.5))))), (true, CoverTimer::Stop));
+        assert_eq!(effective_tint(true, true, 20, cover.accent, false, theme_tint), theme_tint);
     }
 }

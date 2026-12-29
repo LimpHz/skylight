@@ -86,8 +86,10 @@ the next day. Nothing is installed without your click.
 You can also start it yourself, or turn the daily look off, under **General** in the settings.
 
 Versions up to 0.8.7 cannot do this. Download the newer file once and install it the same way as the first
-time, which also works for any later version. An island you built and did not install, or one on another
-kind of processor, only opens the download page.
+time, which also works for any later version.
+
+A copy that runs from elsewhere, such as from the unpacked package, is installed by **Update**, and the
+installed one opens. One from a package manager, or on another kind of processor, only opens the download page.
 
 If the update came with a new GNOME extension, that starts working after you sign out and in.
 
@@ -118,7 +120,7 @@ adds a small extension that tells the island. With it, as on Windows:
 It answers over your own message bus, draws nothing, and keeps nothing. The picture is taken only while
 a glass theme is on, a quarter of its size, and stays in memory. Only the program that owns the island's
 window gets it, and only of what is behind that window. Other programs of yours can ask where windows
-are, and bring one to the front. You find it as Skylight in the Extensions app. It was tried on GNOME 46.
+are, and bring one to the front. You find it as Skylight in the Extensions app. It was tried on GNOME 46 and 50.
 
 ## KDE Plasma
 
@@ -140,6 +142,7 @@ It looks and works the same as on Windows, but the desktop keeps some things fro
 | Screenshots | It cannot be left out of screenshots and screen sharing |
 | Shortcuts | Added to the custom shortcuts of GNOME, or the global shortcuts of KDE Plasma |
 | Clipboard | It hears of copies through X11. On Wayland, the desktop passes on what other apps copy, and some may only do so while an X11 window is in use |
+| Shelf | On Wayland, some desktops may only tell the island of a drag once it is above it. Then drag onto the closed island, and it opens |
 | Chat messages | No photo, and the desktop decides whether it shows a pop-up |
 | Voice chat sign-in | Kept in a file only you can read, but not encrypted |
 | Its own memory use | About 15 to 25 MB |

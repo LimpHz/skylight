@@ -14,6 +14,7 @@ pub mod calls;
 pub mod clips;
 #[cfg_attr(target_os = "macos", allow(dead_code))]
 pub mod fastpair;
+pub mod favicon;
 pub mod github;
 pub mod levels;
 pub mod lyrics;
@@ -24,12 +25,17 @@ pub mod memory;
 #[cfg_attr(target_os = "linux", path = "../linux/sources/mixer.rs")]
 pub mod mixer;
 pub mod notices;
+pub mod phone;
 pub mod picture;
+pub mod peek;
+pub mod launcher;
 pub mod pins;
 pub mod plugins;
 pub mod power;
 pub mod reel;
 pub mod run;
+pub mod parcel;
+pub mod shelf;
 pub mod update;
 pub mod voice;
 #[cfg_attr(windows, path = "../windows/sources/volume.rs")]
@@ -90,6 +96,14 @@ pub enum Event {
     Clip(Box<clips::Clip>),
     /// What was saved because it is pinned, or None if it could not be read.
     Pins(Option<Vec<clips::Clip>>),
+    /// About files that are dragged, copied or on the shelf.
+    Shelf(shelf::News),
+    /// About a phone that sends files.
+    Phone(phone::News),
+    /// Where its files go from now on.
+    PhoneFolder(std::path::PathBuf),
+    /// The apps that are installed, or an icon of one.
+    Launcher(launcher::News),
     /// What was dragged out of the island is let go.
     Dropped,
     /// About a newer version of this app.
@@ -102,6 +116,12 @@ pub enum Event {
     Frame(crate::views::device::Frame),
     /// The system's number for the power mode now in effect.
     PowerMode(i32),
+    /// The screen went dark, or shows something again.
+    #[cfg_attr(not(target_os = "macos"), allow(dead_code))]
+    Dark(bool),
+    /// The computer was locked, or unlocked.
+    #[cfg_attr(windows, allow(dead_code))]
+    Locked(bool),
     /// Apps that use most memory.
     Memory(Vec<memory::App>),
     /// A picture for the background was chosen, or why that failed.
@@ -156,6 +176,12 @@ pub fn connect(wake: Wake) -> Receiver<Event> {
     let (send, receive) = channel();
     let _ = OUT.set((send, wake));
     receive
+}
+
+/// Starts a thread that stays. Its name is what `scripts/measure` lists its processor
+/// use under. Linux cuts names after 15 letters.
+pub fn work(name: &str, job: impl FnOnce() + Send + 'static) -> std::thread::JoinHandle<()> {
+    std::thread::Builder::new().name(name.into()).spawn(job).expect("no thread left")
 }
 
 pub fn post(event: Event) {

@@ -256,27 +256,24 @@ mod tests {
     use super::*;
     use crate::board::Board;
 
-    unsafe fn offer(writer: &AnyObject) -> Option<Board> {
-        let board = Board::unique()?;
+    unsafe fn offer(writer: &AnyObject) -> Board {
+        let board = Board::unique();
         board.clear();
         unsafe {
             let all: Object = msg_send![class!(NSArray), arrayWithObject: writer];
             let done: Bool = msg_send![board.object(), writeObjects: &*all];
             assert!(done.as_bool());
         }
-        Some(board)
+        board
     }
 
     #[test]
     fn a_link_is_a_text_too() {
         unsafe {
-            let Some(board) = offer(&text_writer("https://example.com", Some("https://example.com"))) else {
-                eprintln!("skipped: macOS pasteboard service is unavailable");
-                return;
-            };
+            let board = offer(&text_writer("https://example.com", Some("https://example.com")));
             assert_eq!(board.text().as_deref(), Some("https://example.com"));
             assert!(board.kinds().iter().any(|k| k == "public.url"));
-            let Some(board) = offer(&text_writer("hello", None)) else { return };
+            let board = offer(&text_writer("hello", None));
             assert_eq!(board.text().as_deref(), Some("hello"));
             assert!(!board.kinds().iter().any(|k| k == "public.url"));
         }
@@ -287,10 +284,7 @@ mod tests {
         let png = include_bytes!("../../../examples/plugins/hello/logo.png");
         unsafe {
             let promise = promise(png, "Picture.png");
-            let Some(board) = offer(&promise) else {
-                eprintln!("skipped: macOS pasteboard service is unavailable");
-                return;
-            };
+            let board = offer(&promise);
             assert_eq!(board.bytes(PNG).as_deref(), Some(&png[..]));
             assert!(board.kinds().iter().any(|k| k.contains("promise")), "{:?}", board.kinds());
             assert!(picture(png).is_some());

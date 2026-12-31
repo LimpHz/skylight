@@ -35,9 +35,8 @@ impl Board {
     }
 
     /// One that nobody else knows of.
-    pub fn unique() -> Option<Self> {
-        let board: Option<Retained<AnyObject>> = unsafe { msg_send![class!(NSPasteboard), pasteboardWithUniqueName] };
-        board.map(Self)
+    pub fn unique() -> Self {
+        Self(unsafe { msg_send![class!(NSPasteboard), pasteboardWithUniqueName] })
     }
 
     pub fn object(&self) -> &AnyObject {

@@ -1466,21 +1466,6 @@ fn merge_changes(before: &str, own: &str, latest: &str) -> String {
 mod tests {
     use super::*;
 
-    fn available_watch(
-        path: PathBuf,
-        tracker: Arc<SaveTracker>,
-        on_change: impl FnMut(String, u64) + Send + 'static,
-    ) -> Option<ConfigWatch> {
-        match watch_at(path, tracker, on_change) {
-            Ok(watch) => Some(watch),
-            Err(error) if error.contains("unable to start FSEvent stream") => {
-                eprintln!("skipped: macOS FSEvents are unavailable ({error})");
-                None
-            }
-            Err(error) => panic!("failed to start config watcher: {error}"),
-        }
-    }
-
     #[test]
     fn survives_a_round_trip() {
         let c = Config {
@@ -2126,12 +2111,9 @@ mod tests {
         fs::write(&target, base.text()).unwrap();
 
         let (seen_tx, seen_rx) = mpsc::channel();
-        let Some(watch) = available_watch(target.clone(), Arc::clone(&tracker), move |text, _| {
+        let watch = watch_at(target.clone(), Arc::clone(&tracker), move |text, _| {
             let _ = seen_tx.send(text);
-        }) else {
-            fs::remove_dir_all(&dir).unwrap();
-            return;
-        };
+        }).unwrap();
 
         // An isolated app save must stay silent past the settle window.
         let first = Config { notch: true, ..base.clone() };
@@ -2213,10 +2195,7 @@ mod tests {
     fn an_edit_of_the_file_behind_a_link_is_seen() {
         let Some((base, real, link)) = link("link-watch") else { return };
         let (send, seen) = mpsc::channel();
-        let Some(watch) = available_watch(link, Arc::new(SaveTracker::new()), move |text, _| { let _ = send.send(text); }) else {
-            fs::remove_dir_all(&base).unwrap();
-            return;
-        };
+        let watch = watch_at(link, Arc::new(SaveTracker::new()), move |text, _| { let _ = send.send(text); }).unwrap();
         // The thread starts looking behind the link a moment later.
         thread::sleep(Duration::from_millis(300));
         fs::write(&real, Config { wide: false, ..Config::default() }.text()).unwrap();
@@ -2239,12 +2218,9 @@ mod tests {
 
         let (seen_tx, seen_rx) = mpsc::channel();
         // watch_at creates the missing parent directory and returns the live owner.
-        let Some(watch) = available_watch(target.clone(), Arc::clone(&tracker), move |text, _| {
+        let watch = watch_at(target.clone(), Arc::clone(&tracker), move |text, _| {
             let _ = seen_tx.send(text);
-        }) else {
-            fs::remove_dir_all(&base).unwrap();
-            return;
-        };
+        }).unwrap();
         assert!(nested.is_dir());
         assert!(watch.thread.as_ref().is_some_and(|t| !t.is_finished()));
 
@@ -2356,12 +2332,9 @@ mod tests {
         let tracker = Arc::new(SaveTracker::new());
 
         let (seen_tx, seen_rx) = mpsc::channel();
-        let Some(watch) = available_watch(target.clone(), Arc::clone(&tracker), move |text, _| {
+        let watch = watch_at(target.clone(), Arc::clone(&tracker), move |text, _| {
             let _ = seen_tx.send(text);
-        }) else {
-            fs::remove_dir_all(&base).unwrap();
-            return;
-        };
+        }).unwrap();
 
         fs::write(&target, "wide = yes\n").unwrap();
         assert_eq!(seen_rx.recv_timeout(Duration::from_secs(5)).unwrap(), "wide = yes\n");

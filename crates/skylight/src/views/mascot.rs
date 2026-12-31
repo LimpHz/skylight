@@ -25,7 +25,8 @@ pub fn draw(c: &Canvas, tool: usize, at: (f32, f32), size: f32, alpha: f32) -> R
         0 => &icons::SPARK,
         1 => &icons::KNOT,
         2 => &icons::ARCH,
-        _ => &icons::FRAME,
+        3 => &icons::FRAME,
+        _ => &icons::COPILOT,
     };
     tinted(c, icon, at, size, tint(tool), alpha)?;
     if tool == 2 {

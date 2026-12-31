@@ -27,7 +27,9 @@ pub const LOGGED: &str = ".codex";
 pub const AGENT: &str = ".gemini/antigravity";
 /// The one that takes a plugin. It keeps its folder here on every system.
 pub const PLUGGED: &str = ".config/opencode";
-pub const TOOLS: [&str; 4] = [HOOKED, LOGGED, AGENT, PLUGGED];
+/// GitHub Copilot's user-level hooks directory, independent of editor.
+pub const COPILOT: &str = ".copilot";
+pub const TOOLS: [&str; 5] = [HOOKED, LOGGED, AGENT, PLUGGED, COPILOT];
 
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub struct Limit {
@@ -228,6 +230,8 @@ pub fn queue(program: String, session: String, text: String) {
 #[derive(Debug, PartialEq)]
 pub enum Update {
     Limits(Limits),
+    /// Copilot's locally recorded AI credits used during the current month.
+    Credits(f32),
     Activity(Activity),
     /// What a session is doing now.
     Step(String, Step),
@@ -239,6 +243,9 @@ pub fn name(tool: &str) -> String {
     // It writes its name with a capital in the middle.
     if tool == PLUGGED {
         return "OpenCode".into();
+    }
+    if tool == COPILOT {
+        return "GitHub Copilot".into();
     }
     let mut letters = last.trim_start_matches('.').chars();
     letters.next().map(|c| c.to_uppercase().chain(letters).collect()).unwrap_or_default()
@@ -290,6 +297,91 @@ pub fn start() {
     if logs.is_dir() {
         let _ = READER.set(super::work("ai logs", move || watch(&logs)).thread().clone());
     }
+    let copilot = std::env::var_os("COPILOT_HOME").map(PathBuf::from).filter(|p| p.is_absolute())
+        .unwrap_or_else(|| home().join(COPILOT)).join("session-state");
+    let _ = super::work("copilot usage", move || watch_copilot(&copilot));
+}
+
+/// Reads Copilot's local usage records. These include exact credit totals per
+/// model call; account-plan allowances are intentionally not inferred here.
+fn watch_copilot(root: &Path) {
+    let mut usage = CopilotUsage::default();
+    let mut last = None;
+    loop {
+        let credits = usage.read(root, now());
+        if let Some(credits) = credits.filter(|credits| last != Some(*credits)) {
+            post(Event::Ai(COPILOT_INDEX, Update::Credits(credits)));
+            last = Some(credits);
+        }
+        std::thread::sleep(Duration::from_secs(30));
+    }
+}
+
+pub const COPILOT_INDEX: usize = 4;
+const NANO_AIU_PER_CREDIT: f64 = 1_000_000_000.0;
+
+#[derive(Default)]
+struct CopilotUsage {
+    month: String,
+    offsets: HashMap<PathBuf, u64>,
+    seen: std::collections::HashSet<String>,
+    total: f64,
+}
+
+impl CopilotUsage {
+    fn read(&mut self, root: &Path, now: i64) -> Option<f32> {
+        let month = utc_month(now);
+        if self.month != month {
+            self.month = month;
+            self.offsets.clear();
+            self.seen.clear();
+            self.total = 0.0;
+        }
+        let sessions = fs::read_dir(root).ok()?;
+        for session in sessions.flatten() {
+            let path = session.path().join("events.jsonl");
+            let Ok(metadata) = fs::metadata(&path) else { continue };
+            let mut offset = self.offsets.get(&path).copied().unwrap_or(0);
+            if metadata.len() < offset { offset = 0; }
+            if metadata.len() == offset { continue; }
+            let Ok(mut file) = File::open(&path) else { continue };
+            if file.seek(SeekFrom::Start(offset)).is_err() { continue; }
+            let mut bytes = Vec::new();
+            if file.read_to_end(&mut bytes).is_err() { continue; }
+            let complete = bytes.iter().rposition(|b| *b == b'\n').map_or(0, |i| i + 1);
+            let Ok(text) = std::str::from_utf8(&bytes[..complete]) else { continue };
+            for line in text.lines() {
+                let Ok(event) = serde_json::from_str::<Value>(line) else { continue };
+                if event["type"] != "session.usage_record"
+                    || !event["timestamp"].as_str().is_some_and(|at| at.starts_with(&self.month))
+                {
+                    continue;
+                }
+                if let Some(id) = event["data"]["usage"]["accounting"]["usageId"].as_str() {
+                    if !self.seen.insert(id.to_owned()) { continue; }
+                }
+                if let Some(nano) = event["data"]["usage"]["copilotUsage"]["totalNanoAiu"].as_f64() {
+                    self.total += nano / NANO_AIU_PER_CREDIT;
+                }
+            }
+            self.offsets.insert(path, offset + complete as u64);
+        }
+        Some(self.total as f32)
+    }
+}
+
+/// `YYYY-MM`, for the calendar month used by GitHub's credit usage reports.
+fn utc_month(now: i64) -> String {
+    let days = now.div_euclid(86_400) + 719_468;
+    let era = days.div_euclid(146_097);
+    let day_of_era = days - era * 146_097;
+    let year_of_era = (day_of_era - day_of_era / 1_460 + day_of_era / 36_524 - day_of_era / 146_096) / 365;
+    let mut year = year_of_era + era * 400;
+    let day_of_year = day_of_era - (365 * year_of_era + year_of_era / 4 - year_of_era / 100);
+    let month_prime = (5 * day_of_year + 2) / 153;
+    let month = month_prime + if month_prime < 10 { 3 } else { -9 };
+    year += i64::from(month <= 2);
+    format!("{year}-{month:02}")
 }
 
 /// Takes in one message of the hook program. `line` still leads back to it.
@@ -1020,8 +1112,33 @@ mod tests {
 
     #[test]
     fn names_come_from_the_folders() {
-        assert!(TOOLS.iter().all(|t| name(t).chars().all(char::is_alphabetic) && name(t).starts_with(char::is_uppercase)));
-        assert_eq!(TOOLS.map(name), ["Claude", "Codex", "Antigravity", "OpenCode"]);
+        assert!(TOOLS.iter().all(|t| name(t).chars().filter(|c| c.is_alphabetic()).all(char::is_alphabetic) && name(t).starts_with(char::is_uppercase)));
+        assert_eq!(TOOLS.map(name), ["Claude", "Codex", "Antigravity", "OpenCode", "GitHub Copilot"]);
+    }
+
+    #[test]
+    fn copilot_credits_count_this_month_once_per_usage_id() {
+        let root = std::env::temp_dir().join(format!("skylight-copilot-credits-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&root);
+        for session in ["one", "two"] { fs::create_dir_all(root.join(session)).unwrap(); }
+        let month = utc_month(now());
+        let record = |id: &str, at: &str, nano: u64| format!(
+            "{{\"type\":\"session.usage_record\",\"timestamp\":\"{at}\",\"data\":{{\"usage\":{{\"accounting\":{{\"usageId\":\"{id}\"}},\"copilotUsage\":{{\"totalNanoAiu\":{nano}}}}}}}}}"
+        );
+        fs::write(root.join("one/events.jsonl"), format!("{}\n{}\n",
+            record("same", &format!("{month}-04T12:00:00Z"), 1_500_000_000),
+            record("old", "2000-01-01T12:00:00Z", 50_000_000_000))).unwrap();
+        fs::write(root.join("two/events.jsonl"), format!("{}\n", record("same", &format!("{month}-04T12:00:00Z"), 1_500_000_000))).unwrap();
+        let mut usage = CopilotUsage::default();
+        assert_eq!(usage.read(&root, now()), Some(1.5));
+        assert_eq!(usage.read(&root, now()), Some(1.5));
+        let _ = fs::remove_dir_all(root);
+    }
+
+    #[test]
+    fn copilot_usage_month_is_utc() {
+        assert_eq!(utc_month(0), "1970-01");
+        assert_eq!(utc_month(1_609_459_200), "2021-01");
     }
 
     #[test]

@@ -205,6 +205,8 @@ pub struct Config {
     pub commands: bool,
     /// Keep the fourth AI tool connected, or ask before connecting it.
     pub plugged: bool,
+    /// Keep GitHub Copilot connected through its user-level hooks.
+    pub copilot: bool,
     /// AI usage in the bar at all.
     pub usage: bool,
     /// Open when the user signs in. The installer goes by this.
@@ -320,7 +322,7 @@ impl Default for Config {
             // A Mac keeps the island below the camera or the menu bar, where an
             // app window is nearly always under it.
             hide: if cfg!(target_os = "macos") { Hide::Off } else { Hide::Apps }, edge: true, alerts: true, motion: Motion::Windows, hover_delay: 3, stretchy: true, single: true, swipe_hints: true, continue_where_left_off: false, last_card: None, power: true, devices: true, low: 20, memory: Memory::Open, pet: None, pet_names: vec![], visits: true, visit_minutes: 45, visit_done: false, visit_notice: false,
-            hide_when_idle: false, wide: true, lyrics: true, lyrics_beside: false, replies: true, steps: true, step_files: true, private: false, updates: true, calls: true, numbers: true, offered: false, hooked: true, logged: true, agent: true, commands: false, plugged: true, usage: true, startup: true, focus: 25, rest: 5, quiet_break: false, focus_card: true, todo_card: false, calendar_card: true, todo_beside: true, clip_card: false, clip_save: false, shelf: true, shelf_copies: false, shelf_icons: true, shelf_phone: false, phone_folder: String::new(), launcher_card: true, launcher_pins: vec![], plugin_news: true, plugin_auto: false, bar_icon: String::new(), bar_ai: true, bar_date: false, bar_clock: false, bar_battery: false, bar_tasks: false, shortcuts: true,
+            hide_when_idle: false, wide: true, lyrics: true, lyrics_beside: false, replies: true, steps: true, step_files: true, private: false, updates: true, calls: true, numbers: true, offered: false, hooked: true, logged: true, agent: true, commands: false, plugged: true, copilot: false, usage: true, startup: true, focus: 25, rest: 5, quiet_break: false, focus_card: true, todo_card: false, calendar_card: true, todo_beside: true, clip_card: false, clip_save: false, shelf: true, shelf_copies: false, shelf_icons: true, shelf_phone: false, phone_folder: String::new(), launcher_card: true, launcher_pins: vec![], plugin_news: true, plugin_auto: false, bar_icon: String::new(), bar_ai: true, bar_date: false, bar_clock: false, bar_battery: false, bar_tasks: false, shortcuts: true,
             keys: ["Ctrl+Alt+I", "Ctrl+Alt+M", "Ctrl+Alt+P", "Ctrl+Alt+H", "Ctrl+Alt+K"].map(Into::into), lang: Lang::default(),
             font: Some((if cfg!(target_os = "macos") { MACOS_SYSTEM_FONT } else if cfg!(windows) { WINDOWS_SYSTEM_FONT } else { LINUX_SYSTEM_FONT }).into()), font_size: 100,
             favourite: None, notify: vec![], looks: vec![], discord_app: String::new(),
@@ -662,6 +664,7 @@ impl Config {
                 "third_ai_tool" => c.agent = on,
                 "third_ai_tool_commands" => c.commands = on,
                 "fourth_ai_tool" => c.plugged = on,
+                "copilot_ai_tool" => c.copilot = on,
                 "usage" => c.usage = on,
                 "start_with_windows" => c.startup = on,
                 "usage_percent" => c.numbers = on,
@@ -896,6 +899,8 @@ impl Config {
              third_ai_tool_commands = {}\n\
              # Show the fourth AI tool, and connect to it (turn on in the settings window).\n\
              fourth_ai_tool = {}\n\
+             # Show GitHub Copilot, and connect it through user-level hooks.\n\
+             copilot_ai_tool = {}\n\
              # Show AI usage in the bar. Finished work and requests still appear.\n\
              usage = {}\n\
              # AI usage in the bar as numbers instead of circles.\n\
@@ -988,6 +993,7 @@ impl Config {
             yes(self.agent),
             yes(self.commands),
             yes(self.plugged),
+            yes(self.copilot),
             yes(self.usage),
             yes(self.numbers), yes(self.calls), yes(self.offered), self.focus, self.rest, yes(self.quiet_break), yes(self.focus_card), yes(self.continue_where_left_off), self.last_card.as_deref().unwrap_or("none"), yes(self.todo_card), yes(self.calendar_card), yes(self.todo_beside), yes(self.clip_card), yes(self.clip_save), yes(self.shelf), yes(self.shelf_copies), yes(self.shelf_icons), yes(self.shelf_phone), self.phone_folder, yes(self.launcher_card), self.launcher_pins.join(" | "), yes(self.plugin_news), yes(self.plugin_auto), self.bar_icon, yes(self.bar_ai), yes(self.bar_date), yes(self.bar_clock), yes(self.bar_battery), yes(self.bar_tasks), yes(self.shortcuts),
             self.keys[0], self.keys[1], self.keys[2], self.keys[3], self.keys[4],
@@ -1563,6 +1569,7 @@ mod tests {
             agent: false,
             commands: true,
             plugged: false,
+            copilot: false,
             usage: false,
             startup: false,
             offered: true,

@@ -521,7 +521,7 @@ pub fn run() -> Result<()> {
     });
     // After the island is up, so the first readings have somewhere to go.
     with(|a| {
-        for (tool, on) in [a.config.hooked, a.config.logged, a.config.agent, a.config.plugged].into_iter().enumerate() {
+        for (tool, on) in [a.config.hooked, a.config.logged, a.config.agent, a.config.plugged, a.config.copilot].into_iter().enumerate() {
             // Switched off in the file while the island was closed.
             if !on && connect::present(tool) {
                 a.let_go(tool);
@@ -3775,6 +3775,7 @@ fn tool_wanted(config: &Config, tool: usize) -> bool {
         1 => config.logged,
         2 => config.agent,
         3 => config.plugged,
+        4 => config.copilot,
         _ => false,
     }
 }
@@ -3983,7 +3984,7 @@ mod tests {
 
     #[test]
     fn external_disable_stops_tool_zero_events_and_reconnect() {
-        let enabled = Config { hooked: true, logged: true, agent: true, plugged: true, ..Config::default() };
+        let enabled = Config { hooked: true, logged: true, agent: true, plugged: true, copilot: true, ..Config::default() };
         assert!((0..ai::TOOLS.len()).all(|tool| tool_wanted(&enabled, tool)));
         assert!(!tool_wanted(&Config { plugged: false, ..enabled.clone() }, 3) && !tool_wanted(&enabled, ai::TOOLS.len()));
 

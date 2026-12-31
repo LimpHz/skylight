@@ -124,6 +124,7 @@ impl Session {
 #[derive(Default)]
 struct Tool {
     limits: Option<Limits>,
+    credits: Option<f32>,
     sessions: Vec<Session>,
 }
 
@@ -163,6 +164,10 @@ impl Model {
         let mut a = match update {
             Update::Limits(l) => {
                 self.tools[tool].limits = Some(l);
+                return None;
+            }
+            Update::Credits(credits) => {
+                self.tools[tool].credits = Some(credits);
                 return None;
             }
             // A sign of life, and no more than that here.
@@ -240,7 +245,7 @@ impl Model {
     }
 
     fn known(&self) -> Vec<usize> {
-        (0..TOOLS).filter(|i| self.tools[*i].limits.is_some() || !self.tools[*i].sessions.is_empty()).collect()
+        (0..TOOLS).filter(|i| self.tools[*i].limits.is_some() || self.tools[*i].credits.is_some() || !self.tools[*i].sessions.is_empty()).collect()
     }
 
     /// Tool with the most urgent session.
@@ -1051,7 +1056,8 @@ impl Ai {
                 })?;
                 // A number is that of the tool whose mark is beside it.
                 let numbers = self.numbers;
-                let used = if numbers { self.model.tools[front].used(now) } else { used };
+                let copilot_credits = (front == ai::COPILOT_INDEX).then_some(self.model.tools[front].credits).flatten();
+                let used = if numbers && copilot_credits.is_none() { self.model.tools[front].used(now) } else if numbers { None } else { used };
                 self.ring.redraw(ui, |c| match used {
                     Some(used) if numbers => {
                         let tint = if used >= 0.7 { strain(used) } else { ink() };
@@ -1059,6 +1065,10 @@ impl Ai {
                         c.text.draw(c.dc, &percent(used), PERCENT, area, &c.color(tint, 1.0)?)
                     }
                     Some(used) => ring(c, middle, 9.0, 3.2, used),
+                    None if numbers && copilot_credits.is_some() => {
+                        let text = credit_short(copilot_credits.unwrap());
+                        c.text.draw(c.dc, &text, PERCENT, (0.0, 0.0, PILL, PILL), &c.color(ink(), 1.0)?)
+                    }
                     None => Ok(()),
                 })
             }
@@ -1100,6 +1110,11 @@ impl Ai {
             let (what, tint) = busy.unwrap_or_else(|| (idle(tool.limits.map(|l| l.at), resets, now), ink()));
             let alpha = if tint == ink() { 0.6 } else { 1.0 };
             c.text.draw(c.dc, &what, style(14.0, 500.0, Align::Left), (PAD, y + 36.0, wide, 20.0), &c.color(tint, alpha)?)?;
+            let below = if i == ai::COPILOT_INDEX {
+                tool.credits.map(|credits| format!("{credits:.2} AI credits from local sessions this month"))
+            } else {
+                below
+            };
             if let Some(text) = below {
                 c.text.draw(c.dc, &text, style(12.0, 500.0, Align::Left), (PAD, y + 55.0, wide, 18.0), &c.white(0.4)?)?;
             }
@@ -1510,20 +1525,30 @@ const GAUGE_NUMBER: Style = style(12.5, 640.0, Align::Left);
 /// The number at the end of the small pill.
 const PERCENT: Style = style(12.5, 650.0, Align::Center);
 
-/// Percentage text, where it starts, and the width of the whole gauge.
+/// Usage text, where it starts, and the width of the whole gauge.
 fn gauge(ui: &Ui, numbers: bool, i: usize, tool: &Tool, now: i64) -> Result<(String, f32, f32)> {
-    let number = match (numbers, tool.used(now)) {
+    let number = if i == ai::COPILOT_INDEX {
+        tool.credits.map(credit_short).unwrap_or_default()
+    } else { match (numbers, tool.used(now)) {
         _ if !limited(i) => String::new(),
         (false, _) => String::new(),
         (_, None) => String::new(),
         (_, Some(u)) => percent(u),
+    }};
+    let name = gauge_label(i);
+    let x = 27.0 + ui.text.width(&name, GAUGE_NAME)?.ceil() + 4.5;
+    let extra = if i == ai::COPILOT_INDEX || numbers && limited(i) {
+        ui.text.width(&number, GAUGE_NUMBER)?.ceil()
+    } else if limited(i) {
+        DIAL * 2.0 + 4.0
+    } else {
+        0.0
     };
-    let x = 27.0 + ui.text.width(&label(i), GAUGE_NAME)?.ceil() + 4.5;
-    let wide = x + if !limited(i) { 0.0 } else if numbers { ui.text.width(&number, GAUGE_NUMBER)?.ceil() } else { DIAL * 2.0 + 4.0 } + 10.0;
+    let wide = x + extra + 10.0;
     Ok((number, x, wide.min(GAUGE)))
 }
 
-/// Ring, short name and percentage.
+/// Ring or usage, then the short tool name.
 fn draw_gauge(c: &Canvas, numbers: bool, i: usize, tool: &Tool, now: i64, (number, x, wide): &(String, f32, f32)) -> Result<()> {
     let at = (14.0, PILL / 2.0);
     let used = tool.used(now);
@@ -1537,11 +1562,11 @@ fn draw_gauge(c: &Canvas, numbers: bool, i: usize, tool: &Tool, now: i64, (numbe
         _ => {}
     }
     let shade = if old { 0.6 } else { 1.0 };
-    if !numbers && limited(i) {
+    if i != ai::COPILOT_INDEX && !numbers && limited(i) {
         ring(c, (x + DIAL + 2.0, PILL / 2.0), DIAL, 3.2, used.unwrap_or(0.0))?;
     }
     let tint = used.filter(|u| *u >= 0.7).map_or(ink(), strain);
-    c.text.draw(c.dc, &label(i), GAUGE_NAME, (27.0, 0.0, x - 30.0, PILL), &c.white(0.55 * shade)?)?;
+    c.text.draw(c.dc, &gauge_label(i), GAUGE_NAME, (27.0, 0.0, x - 30.0, PILL), &c.white(0.55 * shade)?)?;
     c.text.draw(c.dc, number, GAUGE_NUMBER, (*x, 0.0, wide - x, PILL), &c.color(tint, shade)?)
 }
 
@@ -1691,9 +1716,17 @@ fn label(tool: usize) -> String {
     ai::name(ai::TOOLS[tool])
 }
 
+fn gauge_label(tool: usize) -> String {
+    if tool == ai::COPILOT_INDEX { "Copilot".into() } else { label(tool) }
+}
+
+fn credit_short(credits: f32) -> String {
+    if credits < 10.0 { format!("{credits:.1}c") } else { format!("{credits:.0}c") }
+}
+
 /// One of something for each tool.
 fn each<T>(make: impl Fn(usize) -> Result<T>) -> Result<[T; TOOLS]> {
-    Ok([make(0)?, make(1)?, make(2)?, make(3)?])
+    Ok([make(0)?, make(1)?, make(2)?, make(3)?, make(4)?])
 }
 
 /// Short length of time, such as "45 s" or "2 h".
@@ -1811,9 +1844,24 @@ mod tests {
     }
 
     #[test]
+    fn copilot_credit_usage_keeps_a_row_without_a_quota() {
+        let mut model = Model::default();
+        model.apply(ai::COPILOT_INDEX, Update::Credits(12.5), 0);
+        assert_eq!(model.known(), [ai::COPILOT_INDEX]);
+        assert_eq!(model.tools[ai::COPILOT_INDEX].credits, Some(12.5));
+        assert_eq!(model.tools[ai::COPILOT_INDEX].used(0), None);
+    }
+
+    #[test]
+    fn copilot_credit_numbers_stay_compact() {
+        assert_eq!(credit_short(4.2), "4.2c");
+        assert_eq!(credit_short(124.0), "124c");
+    }
+
+    #[test]
     fn gauge_follows_the_short_limit() {
         let limit = |used, resets| Some(Limit { used, resets });
-        let t = Tool { limits: Some(Limits { short: limit(0.9, 50), week: limit(0.4, 500), at: 0 }), sessions: vec![] };
+        let t = Tool { limits: Some(Limits { short: limit(0.9, 50), week: limit(0.4, 500), at: 0 }), credits: None, sessions: vec![] };
         assert_eq!((t.used(10), t.used(60)), (Some(0.9), Some(0.0)));
         assert_eq!(Tool::default().used(0), None);
     }

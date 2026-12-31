@@ -14,18 +14,21 @@ const HOOKED: usize = 0;
 const LOGGED: usize = 1;
 const AGENT: usize = 2;
 const PLUGGED: usize = 3;
+const COPILOT: usize = 4;
 
 fn main() {
     #[cfg(windows)]
     leave_own_console();
     let mode = std::env::args().nth(1).unwrap_or_default();
     let tool = std::env::args().nth(2).and_then(|t| t.parse().ok()).unwrap_or(HOOKED);
+    let event_hint = std::env::args().nth(3).unwrap_or_default();
     let mut input = String::new();
     let _ = std::io::stdin().take(16 << 20).read_to_string(&mut input);
     let input: Value = serde_json::from_str(&input).unwrap_or_default();
     let input = match tool {
         AGENT => adapt(&input),
         PLUGGED => adapt_plugged(input),
+        COPILOT => adapt_copilot(input, &event_hint),
         _ => input,
     };
     match mode.as_str() {
@@ -58,6 +61,48 @@ fn main() {
             }
         }
     }
+}
+
+/// Maps the shared Copilot runtime's camelCase payload to the hook vocabulary
+/// used by Skylight's event and question handlers.
+fn adapt_copilot(input: Value, event_hint: &str) -> Value {
+    let mut input = input;
+    let event = input["hook_event_name"].as_str().filter(|name| !name.is_empty()).unwrap_or(event_hint);
+    let event = match event {
+        "sessionStart" => "SessionStart",
+        "userPromptSubmitted" | "UserPromptSubmitted" => "UserPromptSubmit",
+        "postToolUse" => "PostToolUse",
+        "notification" => "Notification",
+        "agentStop" | "AgentStop" => "Stop",
+        "errorOccurred" | "ErrorOccurred" => "StopFailure",
+        "sessionEnd" => "SessionEnd",
+        "preToolUse" => "PermissionRequest",
+        other => other,
+    }.to_owned();
+    input["hook_event_name"] = json!(event);
+    if event == "Stop" && input["last_assistant_message"].is_null() {
+        let transcript = input["transcript_path"].as_str().or_else(|| input["transcriptPath"].as_str());
+        input["last_assistant_message"] = json!(transcript.and_then(last_reply));
+    }
+    if input["session_id"].is_null() {
+        input["session_id"] = input["sessionId"].clone();
+    }
+    if input["tool_name"].is_null() {
+        input["tool_name"] = input["toolName"].clone();
+    }
+    if input["tool_input"].is_null() {
+        input["tool_input"] = input["toolArgs"].clone();
+        if input["tool_input"].is_null() {
+            input["tool_input"] = input["toolInput"].clone();
+        }
+    }
+    let normalized = match input["tool_name"].as_str().unwrap_or("") {
+        "bash" => "Bash", "powershell" => "PowerShell", "edit" => "Edit",
+        "create" => "Write", "view" => "Read", "grep" => "Grep", "glob" => "Glob",
+        "web_fetch" => "WebFetch", "task" => "Task", "ask_user" => "AskUserQuestion", other => other,
+    };
+    input["tool_name"] = json!(normalized);
+    input
 }
 
 /// Closes a terminal that opened only for this program. The manifest keeps
@@ -281,6 +326,8 @@ fn reply(input: &Value, tool: usize) {
     match (text, tool) {
         (Some(text), AGENT) => println!("{}", json!({ "decision": "continue", "reason": from_user(&text) })),
         (None, AGENT) => println!("{}", json!({ "decision": "stop" })),
+        (Some(text), COPILOT) => println!("{}", json!({ "decision": "block", "reason": from_user(&text) })),
+        (None, COPILOT) => println!("{{}}"),
         // Its plugin hands this on as the user's next message.
         (Some(text), PLUGGED) => println!("{}", json!({ "text": text })),
         (Some(text), _) => {
@@ -318,7 +365,19 @@ fn wait(message: &Value) -> Option<String> {
 
 fn decision(answer: &str, input: &Value, tool: usize) -> Option<Value> {
     let permission = |decision: Value| {
-        Some(json!({ "hookSpecificOutput": { "hookEventName": "PermissionRequest", "decision": decision } }))
+        Some(if tool == COPILOT {
+            let (allowed, reason) = match decision["behavior"].as_str().unwrap_or("") {
+                "allow" => ("allow", ""),
+                _ => ("deny", decision["message"].as_str().unwrap_or("The user said no.")),
+            };
+            if reason.is_empty() {
+                json!({ "permissionDecision": allowed })
+            } else {
+                json!({ "permissionDecision": allowed, "permissionDecisionReason": reason })
+            }
+        } else {
+            json!({ "hookSpecificOutput": { "hookEventName": "PermissionRequest", "decision": decision } })
+        })
     };
     let plan = input["tool_name"] == "ExitPlanMode";
     match answer {
@@ -352,7 +411,9 @@ fn decision(answer: &str, input: &Value, tool: usize) -> Option<Value> {
             let reason = format!(
                 "The user already answered this in Skylight, so it was not shown again. Do not ask again; go on with their answer.{list}"
             );
-            Some(if tool == LOGGED {
+            Some(if tool == COPILOT {
+                json!({ "permissionDecision": "deny", "permissionDecisionReason": reason })
+            } else if tool == LOGGED {
                 json!({ "hookSpecificOutput": {
                     "hookEventName": "PreToolUse", "permissionDecision": "deny", "permissionDecisionReason": reason,
                 } })

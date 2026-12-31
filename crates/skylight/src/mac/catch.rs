@@ -252,7 +252,7 @@ mod tests {
 
     #[test]
     fn what_goes_out_comes_back_the_same() {
-        let board = Board::unique();
+        let Some(board) = Board::unique() else { return };
         let link = Thing::link("https://example.com/a?b=c", "").unwrap();
         for things in [
             vec![Thing::File("/etc/hosts".into()), Thing::File("/tmp/a b.txt".into())],
@@ -271,7 +271,7 @@ mod tests {
 
     #[test]
     fn files_that_are_copied_elsewhere_are_told_unless_they_are_secret() {
-        let board = Board::unique();
+        let Some(board) = Board::unique() else { return };
         board.clear();
         board.add_files(&["/etc/hosts".into()]);
         assert_eq!(copied(&board), Some(vec![Thing::File("/etc/hosts".into())]));

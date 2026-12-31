@@ -2,7 +2,7 @@
 //! takes a plugin of its own instead, a file that is ours from end to end.
 
 use crate::i18n::{fill, tr};
-use crate::sources::ai::{home, name, AGENT, HOOKED, LOGGED, PLUGGED, TOOLS};
+use crate::sources::ai::{home, name, AGENT, COPILOT, HOOKED, LOGGED, PLUGGED, TOOLS};
 use serde_json::{json, Map, Value};
 use std::{fs, io, path::{Path, PathBuf}};
 
@@ -72,8 +72,15 @@ fn settings(tool: usize) -> PathBuf {
         0 => ".claude/settings.json",
         1 => ".codex/hooks.json",
         2 => ".gemini/config/hooks.json",
+        4 => return copilot_folder().join("hooks/skylight.json"),
         _ => return plugged_folder().join("plugins/skylight.js"),
     })
+}
+
+/// Copilot harnesses honor COPILOT_HOME for user-level hooks, regardless of IDE.
+fn copilot_folder() -> PathBuf {
+    std::env::var_os("COPILOT_HOME").map(PathBuf::from).filter(|p| p.is_absolute())
+        .unwrap_or_else(|| home().join(COPILOT))
 }
 
 /// Where the fourth tool keeps its settings: `.config` in the home folder on
@@ -93,8 +100,34 @@ pub fn available(tool: usize) -> bool {
         1 => home().join(LOGGED).is_dir(),
         // The same tool as an app, for the terminal and as an editor.
         2 => ["", "-cli", "-ide"].iter().any(|kind| home().join(format!("{AGENT}{kind}")).is_dir()),
+        4 => copilot_folder().is_dir() || copilot_ui_installed(),
         _ => plugged_folder().is_dir(),
     }
+}
+
+/// IDE installs can use the shared Copilot harness without creating `~/.copilot`.
+fn copilot_ui_installed() -> bool {
+    let extension_installed = |folder: PathBuf| {
+        fs::read_dir(folder).is_ok_and(|entries| entries.flatten().any(|entry| {
+            entry.file_name().to_string_lossy().starts_with("github.copilot")
+        }))
+    };
+    if [".vscode/extensions", ".vscode-insiders/extensions", ".vscode-oss/extensions"]
+        .iter().any(|folder| extension_installed(home().join(folder)))
+    {
+        return true;
+    }
+    #[cfg(target_os = "macos")]
+    let jetbrains = home().join("Library/Application Support/JetBrains");
+    #[cfg(target_os = "linux")]
+    let jetbrains = home().join(".local/share/JetBrains");
+    #[cfg(windows)]
+    let jetbrains = PathBuf::from(std::env::var_os("APPDATA").unwrap_or_default()).join("JetBrains");
+    fs::read_dir(jetbrains).is_ok_and(|versions| versions.flatten().any(|version| {
+        fs::read_dir(version.path().join("plugins")).is_ok_and(|plugins| plugins.flatten().any(|plugin| {
+            plugin.file_name().to_string_lossy().to_ascii_lowercase().contains("copilot")
+        }))
+    }))
 }
 
 pub fn connected(tool: usize) -> bool {
@@ -183,6 +216,18 @@ fn has_skylight_entry(text: &str, tool: usize, accept_old: bool) -> bool {
     if tool == 2 {
         return all.get(OURS).is_some_and(|o| ours_object_has_entry(o, accept_old));
     }
+    if tool == 4 {
+        return all.get("version").and_then(Value::as_u64) == Some(1)
+            && all.get("hooks").and_then(Value::as_object).is_some_and(|hooks| {
+                hooks.values().any(|list| list.as_array().is_some_and(|entries| entries.iter().any(|e| {
+                    e.get("type").and_then(Value::as_str) == Some("command")
+                        && (e.get("exec").and_then(Value::as_str).is_some_and(|exe| exe_matches_hook(exe, accept_old))
+                            || ["bash", "powershell"].iter().any(|key| e.get(key).and_then(Value::as_str).is_some_and(|cmd| {
+                                cmd.contains("skylight-hook") || (accept_old && cmd.contains("island-hook"))
+                            })))
+                })))
+            });
+    }
     let in_hooks = all.get("hooks").and_then(Value::as_object).is_some_and(|hooks| {
         hooks.values().any(|list| {
             list.as_array()
@@ -243,6 +288,8 @@ fn renew_at(
     let extra = Extra { commands, ..extra };
     let current = if tool == 3 {
         text == plugin(exe, extra)
+    } else if tool == 4 {
+        text == copilot_hooks(exe, extra)
     } else {
         parse_settings_json(&text).is_some_and(|now| {
             let mut new = now.clone();
@@ -312,6 +359,9 @@ fn write(path: &Path, exe: Option<&str>, tool: usize, extra: Extra) -> io::Resul
     if tool == 3 {
         return write_plugin(path, exe, extra);
     }
+    if tool == 4 {
+        return write_copilot(path, exe, extra);
+    }
     let text = match fs::read_to_string(path) {
         Ok(text) => text,
         Err(e) if e.kind() == io::ErrorKind::NotFound => {
@@ -340,6 +390,60 @@ fn write(path: &Path, exe: Option<&str>, tool: usize, extra: Extra) -> io::Resul
     let new = path.with_extension("json.skylight-new");
     fs::write(&new, serde_json::to_string_pretty(&all)? + "\n")?;
     fs::rename(new, path)
+}
+
+/// Writes only Skylight's dedicated Copilot hook file, preserving any file
+/// another app or the user already owns at that path.
+fn write_copilot(path: &Path, exe: Option<&str>, extra: Extra) -> io::Result<()> {
+    let old = match fs::read_to_string(path) {
+        Ok(text) => Some(text),
+        Err(e) if e.kind() == io::ErrorKind::NotFound => None,
+        Err(e) => return Err(e),
+    };
+    let foreign = old.as_ref().is_some_and(|text| !has_skylight_entry(text, 4, false));
+    let Some(exe) = exe else {
+        return if old.is_some() && !foreign { fs::remove_file(path) } else { Ok(()) };
+    };
+    if foreign {
+        return Err(io::Error::other(tr("unexpected settings layout")));
+    }
+    if let Some(folder) = path.parent() {
+        fs::create_dir_all(folder)?;
+    }
+    let new = path.with_extension("json.skylight-new");
+    fs::write(&new, copilot_hooks(exe, extra))?;
+    fs::rename(new, path)
+}
+
+/// Copilot's CLI and IDE harnesses accept platform-specific shell commands and
+/// PascalCase event aliases, which provide the snake_case hook payload.
+fn copilot_hooks(exe: &str, extra: Extra) -> String {
+    let bash_quote = |text: &str| format!("'{}'", text.replace('\'', "'\\''"));
+    let powershell_quote = |text: &str| format!("'{}'", text.replace('\'', "''"));
+    let run = |mode: &str, timeout: u32, event: &str| json!({
+        "type": "command",
+        "bash": format!("{} {} 4 {}", bash_quote(exe), mode, event),
+        "powershell": format!("& {} {} 4 {}", powershell_quote(exe), mode, event),
+        "timeoutSec": timeout
+    });
+    let mut hooks = Map::new();
+    for event in ["sessionStart", "userPromptSubmitted", "postToolUse", "notification", "agentStop", "errorOccurred", "sessionEnd"] {
+        let mode = if event == "agentStop" { "reply" } else { "event" };
+        let timeout = if event == "agentStop" { REPLIES } else { 5 };
+        hooks.insert(event.into(), json!([run(mode, timeout, event)]));
+    }
+    let mut pre_tool_use = Vec::new();
+    if extra.steps {
+        pre_tool_use.push(json!({
+            "type": "command",
+            "bash": format!("{} step 4 preToolUse", bash_quote(exe)),
+            "powershell": format!("& {} step 4 preToolUse", powershell_quote(exe)),
+            "matcher": "bash|powershell|edit|create|view|grep|glob|web_fetch|task", "timeoutSec": 5
+        }));
+    }
+    pre_tool_use.push(run("ask", ASKS, "preToolUse"));
+    hooks.insert("preToolUse".into(), json!(pre_tool_use));
+    json!({ "version": 1, "hooks": hooks }).to_string() + "\n"
 }
 
 /// Where the hook program comes from: the folder this program is in.

@@ -153,6 +153,13 @@ pub struct Config {
     pub power: bool,
     /// Say when a Bluetooth device comes or goes.
     pub devices: bool,
+    /// Say when Caps Lock or a key like it is switched.
+    pub locks: bool,
+    /// The same for the microphone being muted, the language of the keyboard, and
+    /// the volume and brightness.
+    pub mics: bool,
+    pub layouts: bool,
+    pub levels: bool,
     /// Battery level to warn at.
     pub low: u32,
     pub memory: Memory,
@@ -194,6 +201,14 @@ pub struct Config {
     pub commands: bool,
     /// Keep the fourth AI tool connected, or ask before connecting it.
     pub plugged: bool,
+    /// Keep Cursor connected, or ask before connecting it.
+    pub cursor: bool,
+    /// Ask on the island before each command of Cursor.
+    pub cursor_commands: bool,
+    /// Keep Grok Build CLI connected, or ask before connecting it.
+    pub grok: bool,
+    /// Ask on the island before each command of Grok.
+    pub grok_commands: bool,
     /// AI usage in the bar at all.
     pub usage: bool,
     /// Open when the user signs in. The installer goes by this.
@@ -244,6 +259,9 @@ pub struct Config {
     /// Look for new versions of plugins, and install them without a click.
     pub plugin_news: bool,
     pub plugin_auto: bool,
+    /// Those on the wide bar, by their ids, and the one that was used last.
+    pub plugin_pins: Vec<String>,
+    pub plugin_last: String,
     pub bar_ai: bool,
     pub bar_date: bool,
     pub bar_clock: bool,
@@ -251,9 +269,9 @@ pub struct Config {
     /// Tasks left, while the to-do card is on.
     pub bar_tasks: bool,
     /// Keyboard shortcuts on or off, and what they are: open, next player,
-    /// play or pause, what was copied, the launcher.
+    /// play or pause, what was copied, the launcher, the plugins.
     pub shortcuts: bool,
-    pub keys: [String; 5],
+    pub keys: [String; 6],
     /// Interface language: English until another is picked; `system` follows the desktop.
     pub lang: Lang,
     /// Installed font family to use instead of the bundled one.
@@ -305,9 +323,11 @@ impl Default for Config {
         Self { theme: Theme::default(), active_custom: None, cover_colours: false, cover_tint: false, cover_tint_strength: crate::theme::COVER_TINT_DEFAULT, notch: false, notch_split: false, split_long: false, settings_black: 100, fullscreen: false,
             // A Mac keeps the island below the camera or the menu bar, where an
             // app window is nearly always under it.
-            hide: if cfg!(target_os = "macos") { Hide::Off } else { Hide::Apps }, edge: true, alerts: true, motion: Motion::Windows, stretchy: true, single: true, swipe_hints: true, power: true, devices: true, low: 20, memory: Memory::Open, pet: None, pet_names: vec![], visits: true, visit_minutes: 45, visit_done: false, visit_notice: false,
-            hide_when_idle: false, wide: true, lyrics: true, lyrics_beside: false, replies: true, steps: true, step_files: true, private: false, updates: true, calls: true, numbers: true, offered: false, hooked: true, logged: true, agent: true, commands: false, plugged: true, usage: true, startup: true, focus: 25, rest: 5, quiet_break: false, focus_card: true, todo_card: false, calendar_card: true, todo_beside: true, clip_card: false, clip_save: false, shelf: true, shelf_copies: false, shelf_icons: true, shelf_phone: false, phone_folder: String::new(), launcher_card: true, launcher_pins: vec![], plugin_news: true, plugin_auto: false, bar_icon: String::new(), bar_ai: true, bar_date: false, bar_clock: false, bar_battery: false, bar_tasks: false, shortcuts: true,
-            keys: ["Ctrl+Alt+I", "Ctrl+Alt+M", "Ctrl+Alt+P", "Ctrl+Alt+H", "Ctrl+Alt+K"].map(Into::into), lang: Lang::default(), font: None, favourite: None, notify: vec![], looks: vec![], discord_app: String::new(),
+            hide: if cfg!(target_os = "macos") { Hide::Off } else { Hide::Apps }, edge: true, alerts: true, motion: Motion::Windows, stretchy: true, single: true, power: true, devices: true,
+            // A Mac shows Caps Lock where the user types, and the rest well enough.
+            locks: !cfg!(target_os = "macos"), mics: true, layouts: !cfg!(target_os = "macos"), levels: !cfg!(target_os = "macos"), low: 20, memory: Memory::Open, pet: None, pet_names: vec![], visits: true, visit_minutes: 45, visit_done: false, visit_notice: false,
+            hide_when_idle: false, wide: true, lyrics: true, lyrics_beside: false, replies: true, steps: true, step_files: true, private: false, updates: true, calls: true, numbers: true, offered: false, hooked: true, logged: true, agent: true, commands: false, plugged: true, swipe_hints: true, cursor: true, cursor_commands: false, grok: true, grok_commands: false, usage: true, startup: true, focus: 25, rest: 5, quiet_break: false, focus_card: true, todo_card: false, calendar_card: true, todo_beside: true, clip_card: false, clip_save: false, shelf: true, shelf_copies: false, shelf_icons: true, shelf_phone: false, phone_folder: String::new(), launcher_card: true, launcher_pins: vec![], plugin_news: true, plugin_auto: false, plugin_pins: vec![], plugin_last: String::new(), bar_icon: String::new(), bar_ai: true, bar_date: false, bar_clock: false, bar_battery: false, bar_tasks: false, shortcuts: true,
+            keys: ["Ctrl+Alt+I", "Ctrl+Alt+M", "Ctrl+Alt+P", "Ctrl+Alt+H", "Ctrl+Alt+K", "Ctrl+Alt+U"].map(Into::into), lang: Lang::default(), font: None, favourite: None, notify: vec![], looks: vec![], discord_app: String::new(),
             github: false, github_checks: true, github_review_requests: true, github_reviews: true, github_merges: true }
     }
 }
@@ -606,6 +626,10 @@ impl Config {
                 }
                 "power_alerts" => c.power = on,
                 "bluetooth_alerts" => c.devices = on,
+                "lock_key_alerts" => c.locks = on,
+                "microphone_alerts" => c.mics = on,
+                "keyboard_language_alerts" => c.layouts = on,
+                "volume_and_brightness_alerts" => c.levels = on,
                 "low_battery" => c.low = number(20).clamp(5, 50),
                 "memory" => {
                     c.memory = match value {
@@ -641,6 +665,10 @@ impl Config {
                 "third_ai_tool" => c.agent = on,
                 "third_ai_tool_commands" => c.commands = on,
                 "fourth_ai_tool" => c.plugged = on,
+                "fifth_ai_tool" => c.cursor = on,
+                "fifth_ai_tool_commands" => c.cursor_commands = on,
+                "sixth_ai_tool" => c.grok = on,
+                "sixth_ai_tool_commands" => c.grok_commands = on,
                 "usage" => c.usage = on,
                 "start_with_windows" => c.startup = on,
                 "usage_percent" => c.numbers = on,
@@ -664,6 +692,8 @@ impl Config {
                 "launcher_pinned" => c.launcher_pins = value.split('|').map(|id| id.trim().to_string()).filter(|id| !id.is_empty()).collect(),
                 "plugin_updates" => c.plugin_news = on,
                 "plugins_update_themselves" => c.plugin_auto = on,
+                "plugins_pinned" => c.plugin_pins = value.split('|').map(|id| id.trim().to_string()).filter(|id| !id.is_empty()).collect(),
+                "plugin_last" => c.plugin_last = value.into(),
                 "bar_icon" => c.bar_icon = value.into(),
                 "bar_ai" => c.bar_ai = on,
                 "bar_date" => c.bar_date = on,
@@ -676,6 +706,7 @@ impl Config {
                 "key_play" => c.keys[2] = value.into(),
                 "key_clipboard" => c.keys[3] = value.into(),
                 "key_launcher" => c.keys[4] = value.into(),
+                "key_plugins" => c.keys[5] = value.into(),
                 "language" => c.lang = Lang::from_code(value),
                 "font" => c.font = (!value.is_empty()).then(|| value.into()),
                 "favourite" => c.favourite = (!value.is_empty()).then(|| value.into()),
@@ -796,6 +827,12 @@ impl Config {
              power_alerts = {}\n\
              low_battery = {}\n\
              bluetooth_alerts = {}\n\
+             # Say when Caps Lock, Num Lock or Scroll Lock is switched, the microphone muted,\n\
+             # the language of the keyboard switched, or the volume or brightness changed.\n\
+             lock_key_alerts = {}\n\
+             microphone_alerts = {}\n\
+             keyboard_language_alerts = {}\n\
+             volume_and_brightness_alerts = {}\n\
              # Memory use: off, open (in the open island), or bar (always).\n\
              memory = {}\n\
              # A small animal on the closed bar that reacts to music and builds.\n\
@@ -831,7 +868,7 @@ impl Config {
                 Motion::On => "on",
                 Motion::Off => "off",
             },
-            yes(self.stretchy), yes(self.single), yes(self.swipe_hints), yes(self.power), self.low, yes(self.devices),
+            yes(self.stretchy), yes(self.single), yes(self.swipe_hints), yes(self.power), self.low, yes(self.devices), yes(self.locks), yes(self.mics), yes(self.layouts), yes(self.levels),
             match self.memory {
                 Memory::Off => "off",
                 Memory::Open => "open",
@@ -870,6 +907,14 @@ impl Config {
              third_ai_tool_commands = {}\n\
              # Show the fourth AI tool, and connect to it (turn on in the settings window).\n\
              fourth_ai_tool = {}\n\
+             # Show Cursor, and connect to it (turn on in the settings window).\n\
+             fifth_ai_tool = {}\n\
+             # Ask on the island before each of its commands (change in the settings window).\n\
+             fifth_ai_tool_commands = {}\n\
+             # Show Grok, and connect to it (turn on in the settings window).\n\
+             sixth_ai_tool = {}\n\
+             # Ask on the island before each of its commands (change in the settings window).\n\
+             sixth_ai_tool_commands = {}\n\
              # Show AI usage in the bar. Finished work and requests still appear.\n\
              usage = {}\n\
              # AI usage in the bar as numbers instead of circles.\n\
@@ -908,6 +953,9 @@ impl Config {
              # Once a day, look for new versions of plugins that were installed from the list.\n\
              plugin_updates = {}\n\
              plugins_update_themselves = {}\n\
+             # The plugins whose values are on the wide bar, and the one that was open last.\n\
+             plugins_pinned = {}\n\
+             plugin_last = {}\n\
              # On the wide bar, left of the music. The icon is an emoji or the path of a picture.\n\
              bar_icon = {}\n\
              bar_ai = {}\n\
@@ -922,6 +970,7 @@ impl Config {
              key_play = {}\n\
              key_clipboard = {}\n\
              key_launcher = {}\n\
+             key_plugins = {}\n\
              # Interface language: system or a language code/alias (such as en, km, tr, zh-CN, or legacy names).\n\
              language = {}\n\
              # Name of an installed font, or empty for the built-in one.\n\
@@ -933,7 +982,7 @@ impl Config {
              device_looks = {}\n\
              # ID of your own Discord app, or empty for the built-in one.\n\
              discord_app = {}\n\
-             # Look for a newer version once a day. It is only installed after a click.\n\
+             # Look for a newer version every 4 hours. It is only installed after a click.\n\
              look_for_updates = {}\n\
              # ID of the active custom theme, or empty for a built-in one.\n\
              custom_theme = {}\n\
@@ -957,9 +1006,13 @@ impl Config {
             yes(self.agent),
             yes(self.commands),
             yes(self.plugged),
+            yes(self.cursor),
+            yes(self.cursor_commands),
+            yes(self.grok),
+            yes(self.grok_commands),
             yes(self.usage),
-            yes(self.numbers), yes(self.calls), yes(self.offered), self.focus, self.rest, yes(self.quiet_break), yes(self.focus_card), yes(self.todo_card), yes(self.calendar_card), yes(self.todo_beside), yes(self.clip_card), yes(self.clip_save), yes(self.shelf), yes(self.shelf_copies), yes(self.shelf_icons), yes(self.shelf_phone), self.phone_folder, yes(self.launcher_card), self.launcher_pins.join(" | "), yes(self.plugin_news), yes(self.plugin_auto), self.bar_icon, yes(self.bar_ai), yes(self.bar_date), yes(self.bar_clock), yes(self.bar_battery), yes(self.bar_tasks), yes(self.shortcuts),
-            self.keys[0], self.keys[1], self.keys[2], self.keys[3], self.keys[4],
+            yes(self.numbers), yes(self.calls), yes(self.offered), self.focus, self.rest, yes(self.quiet_break), yes(self.focus_card), yes(self.todo_card), yes(self.calendar_card), yes(self.todo_beside), yes(self.clip_card), yes(self.clip_save), yes(self.shelf), yes(self.shelf_copies), yes(self.shelf_icons), yes(self.shelf_phone), self.phone_folder, yes(self.launcher_card), self.launcher_pins.join(" | "), yes(self.plugin_news), yes(self.plugin_auto), self.plugin_pins.join(" | "), self.plugin_last, self.bar_icon, yes(self.bar_ai), yes(self.bar_date), yes(self.bar_clock), yes(self.bar_battery), yes(self.bar_tasks), yes(self.shortcuts),
+            self.keys[0], self.keys[1], self.keys[2], self.keys[3], self.keys[4], self.keys[5],
             self.lang.code(),
             self.font.as_deref().unwrap_or(""),
             self.favourite.as_deref().unwrap_or(""),
@@ -1391,9 +1444,10 @@ const SHELF: &str = if cfg!(windows) { "shelf" } else { "shelf_opens" };
 
 fn valid_value(key: &str, value: &str) -> bool {
     const BOOLS: &[&str] = &[
-        "theme_snow", "theme_tree", "cover_colours", "cover_tint", "notch", "notch_split", "split_long", "show_in_fullscreen", "stretchy", "swipe_moves_one", "swipe_hints",
-        "top_edge", "alerts_while_hidden", "power_alerts", "bluetooth_alerts", "hide_when_idle", "wide", "lyrics", "lyrics_beside",
-        "replies", "ai_steps", "ai_step_files", "private", "connect_ai_tool", "logged_ai_tool", "third_ai_tool", "third_ai_tool_commands", "fourth_ai_tool", "usage",
+        "theme_snow", "theme_tree", "cover_colours", "cover_tint", "notch", "notch_split", "split_long", "show_in_fullscreen", "stretchy", "swipe_moves_one",
+        "swipe_hints",
+        "top_edge", "alerts_while_hidden", "power_alerts", "bluetooth_alerts", "lock_key_alerts", "microphone_alerts", "keyboard_language_alerts", "volume_and_brightness_alerts", "hide_when_idle", "wide", "lyrics", "lyrics_beside",
+        "replies", "ai_steps", "ai_step_files", "private", "connect_ai_tool", "logged_ai_tool", "third_ai_tool", "third_ai_tool_commands", "fourth_ai_tool", "fifth_ai_tool", "fifth_ai_tool_commands", "sixth_ai_tool", "sixth_ai_tool_commands", "usage",
         "start_with_windows", "usage_percent", "calls", "voice_chat_offered", "pause_music_on_break", "focus_on_island",
         "todo_on_island", "calendar_on_island", "todo_beside_calendar", "clipboard_on_island", "clipboard_save_pinned", SHELF, "shelf_copied_files", "shelf_website_icons", "shelf_from_phone", "launcher_on_island", "plugin_updates", "plugins_update_themselves", "bar_ai", "bar_date", "bar_clock", "bar_battery", "bar_tasks", "shortcuts", "look_for_updates", "pet_visits", "pet_after_ai", "pet_after_notifications",
         "todo_on_island", "bar_ai", "bar_date", "bar_clock", "bar_battery", "bar_tasks", "shortcuts",
@@ -1503,6 +1557,10 @@ mod tests {
             motion: Motion::On,
             power: false,
             devices: false,
+            locks: cfg!(target_os = "macos"),
+            mics: false,
+            layouts: cfg!(target_os = "macos"),
+            levels: cfg!(target_os = "macos"),
             low: 15,
             memory: Memory::Bar,
             pet: Some(Animal::RedPanda),
@@ -1527,6 +1585,10 @@ mod tests {
             agent: false,
             commands: true,
             plugged: false,
+            cursor: false,
+            cursor_commands: true,
+            grok: false,
+            grok_commands: true,
             usage: false,
             startup: false,
             offered: true,
@@ -1548,6 +1610,8 @@ mod tests {
             launcher_pins: vec!["Maker.App_1ab2!App".into(), "{6D8}\\Some App\\a = b.exe".into()],
             plugin_news: false,
             plugin_auto: true,
+            plugin_pins: vec!["control".into(), "talk".into()],
+            plugin_last: "talk".into(),
             bar_icon: "\u{1f338}".into(),
             bar_ai: false,
             bar_date: true,
@@ -1555,7 +1619,7 @@ mod tests {
             bar_battery: true,
             bar_tasks: true,
             shortcuts: false,
-            keys: ["Win+F5".into(), String::new(), "Ctrl+Alt+P".into(), "Win+C".into(), "Win+K".into()],
+            keys: ["Win+F5".into(), String::new(), "Ctrl+Alt+P".into(), "Win+C".into(), "Win+K".into(), "Win+U".into()],
             lang: Lang::Code("zh-CN"),
             font: Some("Some Font".into()),
             swipe_hints: false,
@@ -2551,8 +2615,9 @@ mod tests {
                     watcher.as_ref(),
                     &tracker,
                     &stop,
-                    Duration::from_millis(80),
-                    Duration::from_millis(200),
+                    // Long enough that a busy computer writes the file in time.
+                    Duration::from_millis(800),
+                    Duration::from_millis(1200),
                     &mut emit,
                 );
             }

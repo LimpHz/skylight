@@ -11,7 +11,7 @@ use crate::settings::Settings;
 use crate::shape::Shape;
 use crate::sources::levels::Levels;
 use crate::sources::voice::Trouble;
-use crate::sources::{self, ai, behind, github, lyrics, media, memory, notices, plugins, power, store, Event, Pane};
+use crate::sources::{self, ai, behind, github, lyrics, media, memory, notices, plugins, power, store, switches, Event, Pane};
 use crate::ui::{Layer, Ui};
 use crate::views::parts::icon;
 use crate::views::ai::Ai;
@@ -24,7 +24,7 @@ use crate::views::menu::{Menu, Page};
 use crate::views::music::Music;
 use crate::views::notice::{Notice, ICON};
 use crate::views::pet::{self, Pet};
-use crate::views::plugin::Plugins;
+use crate::views::plugin::{self, Plugins};
 use crate::views::run::Runs;
 use crate::views::status::{Status, StatusView};
 use crate::views::calendar::Calendar;
@@ -45,6 +45,8 @@ use std::time::{Duration, Instant};
 use windows::core::Result;
 use windows::UI::Composition::{CompositionStretch, CompositionSurfaceBrush};
 
+#[path = "dock.rs"]
+mod dock;
 #[path = "options.rs"]
 mod options;
 #[path = "shelf.rs"]
@@ -170,6 +172,8 @@ enum Timer {
     Clips,
     /// What is told about an AI tool changes, or is over.
     Step,
+    /// A plugin is at work on what was clicked.
+    Busy,
 }
 
 pub struct App {
@@ -250,6 +254,7 @@ pub struct App {
     /// Shortcuts another app already has.
     taken: Vec<String>,
     power: power::Power,
+    switches: switches::Switches,
     /// A new power mode that was not told yet.
     held: Option<power::Change>,
     /// Memory is low, until it is well below that again.
@@ -293,6 +298,10 @@ pub struct App {
     /// second holds those right of a camera.
     extras: Extras,
     extras_right: Extras,
+    /// The plugin on the bar that was pointed at last.
+    pointed: Option<String>,
+    /// The plugin that was just switched on or installed, to show where it is.
+    awaited: Option<String>,
     /// The island has had a look once.
     dressed: bool,
     /// Dynamic outline/light accent and pause-grace state from album artwork.
@@ -487,7 +496,7 @@ pub fn run() -> Result<()> {
     });
     // After the island is up, so the first readings have somewhere to go.
     with(|a| {
-        for (tool, on) in [a.config.hooked, a.config.logged, a.config.agent, a.config.plugged].into_iter().enumerate() {
+        for (tool, on) in [a.config.hooked, a.config.logged, a.config.agent, a.config.plugged, a.config.cursor, a.config.grok].into_iter().enumerate() {
             // Switched off in the file while the island was closed.
             if !on && connect::present(tool) {
                 a.let_go(tool);
@@ -495,10 +504,22 @@ pub fn run() -> Result<()> {
             }
             let found = connect::available(tool);
             if should_renew_tool(on, found, connect::present(tool)) {
-                if tool == 2 {
+                if matches!(tool, 2 | 4 | 5) {
                     let installed = connect::installed_commands(tool).unwrap_or(false);
-                    a.config.commands = installed;
-                    a.saved_config.commands = installed;
+                    match tool {
+                        4 => {
+                            a.config.cursor_commands = installed;
+                            a.saved_config.cursor_commands = installed;
+                        }
+                        5 => {
+                            a.config.grok_commands = installed;
+                            a.saved_config.grok_commands = installed;
+                        }
+                        _ => {
+                            a.config.commands = installed;
+                            a.saved_config.commands = installed;
+                        }
+                    }
                 }
                 // If this fails, the switch in settings stays off and says why
                 // when clicked.
@@ -521,7 +542,7 @@ pub fn run() -> Result<()> {
         Ok(())
     });
     ai::start();
-    plugins::sync();
+    with(|a| a.sync_plugins());
     with(|a| a.sync_github());
     let done = os::listen();
     plugins::stop();
@@ -674,6 +695,8 @@ impl App {
         Ok(Self {
             extras,
             extras_right,
+            pointed: None,
+            awaited: None,
             dressed: false,
             cover: CoverState::default(),
             battery: None,
@@ -719,6 +742,7 @@ impl App {
             edge: Edge::default(),
             usual: 0.0,
             power: power::Power::default(),
+            switches: switches::Switches::default(),
             held: None,
             tight: false,
             beat: 0,
@@ -816,6 +840,10 @@ impl App {
         if let Some(left) = todo.map(Todo::left).filter(|left| *left > 0) {
             parts.push(Part::Tasks(left));
         }
+        // Only the wide bar has room for values. On the small pill an active one has its bubble.
+        if let Some(view) = self.views.plugins.as_ref().filter(|_| self.state.wide) {
+            parts.extend(view.pinned().into_iter().map(Part::Plugin));
+        }
         let mut sizes = vec![];
         for part in &parts {
             sizes.push(extras::wide(&self.ui, part)?);
@@ -826,6 +854,13 @@ impl App {
             right = parts.split_off(extras::halve(&sizes));
         } else {
             parts.truncate(extras::fit(&sizes, self.room()));
+        }
+        let ids = parts.iter().chain(&right).filter_map(|p| if let Part::Plugin(p) = p { Some(p.id.clone()) } else { None }).collect();
+        if let Some(view) = &mut self.views.plugins {
+            if view.on_bar(&self.ui, ids)? {
+                self.state.set_live(Kind::Plugin, view.state().1);
+                self.shown = None;
+            }
         }
         self.extras.set(&self.ui, parts)?;
         self.extras_right.set(&self.ui, right)
@@ -846,11 +881,13 @@ impl App {
     /// the closed bar, is on one of them.
     fn on_extras(&mut self, view: View, x: f32) -> Option<Kind> {
         let kind = if !self.split() {
+            self.pointed = self.extras.plugin(x).map(String::from);
             self.extras.under(x)
         } else if self.pad(view) == 0.0 {
             None
         } else {
             let right = self.size(view).0 - self.den(view) - self.extras_right.width();
+            self.pointed = self.extras.plugin(x).or_else(|| self.extras_right.plugin(x - right)).map(String::from);
             self.extras.under(x).or_else(|| self.extras_right.under(x - right))
         };
         // The tasks are on the card of the calendar then.
@@ -1112,6 +1149,7 @@ impl App {
 
     /// Brings the screen in line with the state.
     fn refresh(&mut self) -> Result<()> {
+        self.tell_dock();
         self.camera = self.windows.camera();
         let below = self.below();
         let split = self.split();
@@ -1431,9 +1469,9 @@ impl App {
     }
 
     /// Looking a few times a second keeps the processor from resting, so only
-    /// while auto hide or the edge of the screen depends on it.
+    /// while auto hide, the edge of the screen or a key like Caps Lock depends on it.
     fn follow_look(&mut self) {
-        let waiting = !self.asleep() && (self.config.hide != Hide::Off || self.state.away() || (self.config.edge && self.gone()));
+        let waiting = !self.asleep() && (self.config.hide != Hide::Off || self.state.away() || (self.config.edge && self.gone()) || (switches::asks(self.hears()) && !self.unseen()));
         let every = if waiting { LOOK } else { GLANCE };
         if every != self.looking {
             self.looking = every;
@@ -1475,11 +1513,13 @@ impl App {
         if self.asleep() == was {
             return Ok(());
         }
+        self.switches.forget();
         self.watch();
         self.follow_music();
         self.follow_pet()?;
         self.follow_look();
         if was {
+            self.look_at_switches()?;
             self.look()?;
             self.measure()
         } else {
@@ -1567,6 +1607,7 @@ impl App {
                         self.status(Status::Device(device))?;
                     }
                 }
+                Event::Worn => self.tell_dock(),
                 Event::Frame(frame) => {
                     if let Some(view) = &mut self.views.status {
                         view.frame(&self.ui, frame)?;
@@ -1594,7 +1635,12 @@ impl App {
                     self.status(Status::App(alert))?;
                 }
                 Event::GitHub { generation, news } => self.github(generation, news)?,
+                Event::Dock(ask) => self.dock(ask)?,
                 Event::Plugin(news) => self.plugin(news)?,
+                Event::PluginChose(id, new) => {
+                    plugins::choose(&id, &new);
+                    self.fill_settings(Some(Page::Plugin), None)?;
+                }
                 Event::PluginSettings(id) => {
                     self.plugin_page = Some(id);
                     self.open_settings(Page::Plugin)?;
@@ -1661,6 +1707,7 @@ impl App {
                     }
                 }
                 Event::Update(news) => self.update_news(news)?,
+                Event::Switched => self.look_at_switches()?,
                 Event::Volume => {
                     if let Some(m) = &self.views.music {
                         m.volume_changed(&self.ui)?;
@@ -2052,19 +2099,9 @@ impl App {
             return Ok(());
         }
         store::due(self.config.plugin_news, self.config.plugin_auto);
-        let card = match news.what {
-            plugins::What::Card(card) => Some(Some(*card)),
-            plugins::What::Nothing => Some(None),
-            plugins::What::Failed => None,
-        };
-        if let Some(card) = card {
-            if self.views.plugins.is_none() && card.is_some() {
-                self.views.plugins = Some(Plugins::new(&self.ui, &self.main, &self.bubble)?);
-            }
-            if let Some(view) = &mut self.views.plugins {
-                if view.put(&self.ui, &news.id, card)? {
-                    self.plugins_changed()?;
-                }
+        if let Some(view) = &mut self.views.plugins {
+            if view.news(&self.ui, news)? {
+                self.plugins_changed()?;
             }
         }
         // It says there what went wrong.
@@ -2082,16 +2119,86 @@ impl App {
     /// Goes by which plugins are there and switched on now.
     fn sync_plugins(&mut self) -> Result<()> {
         plugins::sync();
+        let on = plugins::on();
+        if self.views.plugins.is_none() && !on.is_empty() {
+            let mut view = Plugins::new(&self.ui, &self.main, &self.bubble)?;
+            view.show(&self.ui, &self.config.plugin_last)?;
+            view.pin(&self.ui, &self.config.plugin_pins)?;
+            self.views.plugins = Some(view);
+        }
         let Some(view) = &mut self.views.plugins else { return Ok(()) };
-        if view.keep(&self.ui, plugins::runs)? { self.plugins_changed() } else { Ok(()) }
+        if !view.list(&self.ui, on)? {
+            return Ok(());
+        }
+        self.plugins_changed()?;
+        // Its shortcut is only taken while it does something.
+        self.set_keys();
+        match self.awaited.take_if(|id| plugins::on().iter().any(|o| o.id == *id)) {
+            Some(id) => self.show_plugin(&id),
+            None => Ok(()),
+        }
+    }
+
+    /// Opens the island on this one.
+    fn show_plugin(&mut self, id: &str) -> Result<()> {
+        if let Some(view) = &mut self.views.plugins {
+            view.show(&self.ui, id)?;
+        }
+        self.state.reveal();
+        self.state.peek(true);
+        self.state.open(Kind::Plugin);
+        // Closes by itself unless the pointer is on it by then.
+        self.start(Timer::Close, KEYED);
+        self.refresh()
     }
 
     fn plugins_changed(&mut self) -> Result<()> {
-        let (any, live) = self.views.plugins.as_ref().map_or((false, false), Plugins::state);
-        self.state.set_ready(Kind::Plugin, any);
-        self.state.set_live(Kind::Plugin, live);
-        self.shown = None;
-        self.refresh()
+        let now = self.views.plugins.as_ref().map_or((false, false), Plugins::state);
+        let kind = Kind::Plugin;
+        if now != (self.state.has(kind), self.state.is_live(kind)) {
+            self.state.set_ready(kind, now.0);
+            self.state.set_live(kind, now.1);
+            self.shown = None;
+        } else if self.state.view() != View::Expanded(kind) && self.config.plugin_pins.is_empty() {
+            // Nobody sees more of it than was just drawn.
+            self.tell_dock();
+            return Ok(());
+        }
+        self.refresh()?;
+        self.look_again()
+    }
+
+    /// Opens what is under the pointer, or else the first there is.
+    fn expand(&mut self, under: Option<Kind>) -> Result<()> {
+        let closed = !matches!(self.state.view(), View::Expanded(_));
+        self.state.expand(under);
+        let pointed = self.pointed.take();
+        match &mut self.views.plugins {
+            // The one that is pointed at, not the last one that was used.
+            Some(view) if closed && self.state.view() == View::Expanded(Kind::Plugin) => match pointed {
+                Some(id) => view.show(&self.ui, &id),
+                None => view.show_shut(&self.ui),
+            },
+            _ => Ok(()),
+        }
+    }
+
+    /// Does what was clicked on the page of the plugins, and looks after what is at work.
+    fn plugin_wanted(&mut self) -> Result<()> {
+        let Some(view) = &mut self.views.plugins else { return Ok(()) };
+        let want = view.take();
+        match view.next() {
+            Some(due) => self.start(Timer::Busy, due + Duration::from_millis(5)),
+            None => self.stop(Timer::Busy),
+        }
+        match want {
+            Some(plugin::Want::Settings(id)) => {
+                self.plugin_page = Some(id);
+                self.open_settings(Page::Plugin)
+            }
+            Some(plugin::Want::Pin(id)) => self.pin_plugin(&id),
+            None => Ok(()),
+        }
     }
 
     /// Once a second while a build or the focus timer runs.
@@ -2269,6 +2376,29 @@ impl App {
         }
     }
 
+    /// Which of the special keys the user wants to hear of.
+    fn hears(&self) -> switches::Want {
+        let c = &self.config;
+        switches::Want { locks: c.locks, mic: c.mics, language: c.layouts, levels: c.levels }
+    }
+
+    /// Says what a special key of the keyboard changed. It takes the place of
+    /// nothing that is open, and is not worth telling later.
+    fn look_at_switches(&mut self) -> Result<()> {
+        if self.still() {
+            self.switches.forget();
+            return Ok(());
+        }
+        let Some(change) = self.switches.look(self.hears()) else { return Ok(()) };
+        let own = self.views.status.as_ref().is_some_and(StatusView::is_switch);
+        let free = match self.state.view() {
+            View::Expanded(Kind::Status) => own,
+            View::Expanded(_) => false,
+            _ => true,
+        };
+        if free && !self.status_held && self.can_show_alert(Kind::Status) { self.status(Status::Switch(change)) } else { Ok(()) }
+    }
+
     /// Reads memory use, and again soon while someone looks at it.
     fn measure(&mut self) -> Result<()> {
         let on = self.config.memory != Shown::Off;
@@ -2370,8 +2500,9 @@ impl App {
         let kind = match id {
             4 if !self.config.clip_card => return Ok(()),
             // The same key closes it again.
-            1 | 4 | 5 if match self.state.view() {
-                View::Expanded(kind) => id == 1 || kind == if id == 4 { Kind::Clips } else { Kind::Launcher },
+            6 if !self.state.has(Kind::Plugin) => return Ok(()),
+            1 | 4 | 5 | 6 if match self.state.view() {
+                View::Expanded(kind) => id == 1 || kind == match id { 4 => Kind::Clips, 5 => Kind::Launcher, _ => Kind::Plugin },
                 _ => false,
             } => {
                 self.state.close();
@@ -2381,7 +2512,7 @@ impl App {
             1 => {
                 self.state.reveal();
                 self.state.peek(true);
-                self.state.expand(self.shelf_first());
+                self.expand(self.shelf_first())?;
                 None
             }
             2 => {
@@ -2397,6 +2528,11 @@ impl App {
                 self.state.reveal();
                 self.state.peek(true);
                 Some(Kind::Launcher)
+            }
+            6 => {
+                self.state.reveal();
+                self.state.peek(true);
+                Some(Kind::Plugin)
             }
             _ => {
                 let _ = self.player.send(media::Command::Toggle);
@@ -2588,7 +2724,7 @@ impl App {
                 Kind::Run => self.views.runs.as_ref().is_some_and(Runs::live),
                 Kind::Connect => !self.pending.is_empty(),
                 Kind::Ai => self.views.ai.as_ref().is_some_and(Ai::has_news),
-                Kind::Update => self.updates.state.offers().is_some(),
+                Kind::Update => self.updates.state.offers().is_some() && !self.asleep(),
                 _ => true,
             };
             if current {
@@ -2694,6 +2830,7 @@ impl App {
 
     /// Activity at input-window x (in DIPs) while closed.
     fn under(&mut self, x: f32) -> Option<Kind> {
+        self.pointed = None;
         let view = self.state.view();
         let beyond = x > self.size(view).0 + GAP / 2.0;
         if matches!(view, View::Bar { .. }) {
@@ -2799,6 +2936,9 @@ impl App {
         }
         if kind == Kind::Launcher {
             self.launcher_wanted()?;
+        }
+        if kind == Kind::Plugin && what != Pointer::Move {
+            self.plugin_wanted()?;
         }
         Ok(used)
     }
@@ -3241,7 +3381,7 @@ impl App {
             }
         }
         let under = self.cursor().and_then(|(x, _)| self.under(x));
-        self.state.expand(self.shelf_first().or(under));
+        self.expand(self.shelf_first().or(under))?;
         self.refresh()
     }
 
@@ -3264,6 +3404,12 @@ impl App {
             }
             if let Some(m) = &mut self.views.music {
                 m.trim()?;
+            }
+            // To open on it again, also after a restart.
+            let last = self.views.plugins.as_ref().map(Plugins::last).filter(|last| *last != self.config.plugin_last).map(String::from);
+            if let Some(last) = last.filter(|_| self.state.view() != View::Expanded(Kind::Plugin)) {
+                self.config.plugin_last = last;
+                self.save_config();
             }
             if self.drawn.2 + SPARE <= CANVAS.1 && self.windows.room > CANVAS.1 {
                 self.make_room(CANVAS.1)?;
@@ -3305,6 +3451,13 @@ impl App {
                     self.refresh()?;
                 }
             }
+        } else if id == Timer::Busy as usize {
+            self.stop(Timer::Busy);
+            if let Some(view) = &mut self.views.plugins {
+                view.beat(&self.ui)?;
+                self.plugins_changed()?;
+                self.plugin_wanted()?;
+            }
         } else if id == Timer::Clips as usize {
             sources::clips::look();
         } else if id == Timer::Open as usize {
@@ -3345,6 +3498,7 @@ impl App {
                 self.start(Timer::Trim, Duration::from_secs(if often { 10 } else { 3 }));
                 self.trimming = true;
             }
+            self.look_at_switches()?;
             self.look()?;
         } else if id == Timer::Remind as usize {
             self.remind()?;
@@ -3481,7 +3635,11 @@ impl App {
                 let view = self.views.get(kind).filter(|a| at.is_none_or(|(x, y)| a.scrolls_at(x - from, y)));
                 if view.map_or(Ok(false), |a| a.scroll(&self.ui, -delta * 0.4))? {
                     // The rest of this gesture must not close the island.
-                    self.pull.take(now);
+                    self.pull.take(delta, now);
+                    // Over the logos it leads to another card, of another height.
+                    if kind == Kind::Plugin && self.views.plugins.as_ref().is_some_and(|v| v.size(Form::Expanded).1 != self.drawn.2) {
+                        self.refresh()?;
+                    }
                     return self.look_away();
                 }
             }
@@ -3679,6 +3837,8 @@ fn tool_wanted(config: &Config, tool: usize) -> bool {
         1 => config.logged,
         2 => config.agent,
         3 => config.plugged,
+        4 => config.cursor,
+        5 => config.grok,
         _ => false,
     }
 }
@@ -3887,9 +4047,11 @@ mod tests {
 
     #[test]
     fn external_disable_stops_tool_zero_events_and_reconnect() {
-        let enabled = Config { hooked: true, logged: true, agent: true, plugged: true, ..Config::default() };
+        let enabled = Config { hooked: true, logged: true, agent: true, plugged: true, cursor: true, grok: true, ..Config::default() };
         assert!((0..ai::TOOLS.len()).all(|tool| tool_wanted(&enabled, tool)));
         assert!(!tool_wanted(&Config { plugged: false, ..enabled.clone() }, 3) && !tool_wanted(&enabled, ai::TOOLS.len()));
+        assert!(!tool_wanted(&Config { cursor: false, ..enabled.clone() }, 4));
+        assert!(!tool_wanted(&Config { grok: false, ..enabled.clone() }, 5));
 
         // Disabling tool 0 in settings.txt blocks incoming events immediately,
         // even if hook removal failed.

@@ -28,7 +28,7 @@ when you point at it, and gets out of the way of your windows.
 - **AI tools:** usage limits, sessions, replies and what they are doing. Answer questions and permission requests from the island.
 - **Builds and tests:** put `sky` in front of a command to see when it passes or fails.
 - **Calls:** time, volume and mute while your microphone is in use, and who is talking.
-- **Alerts:** battery, low memory, Bluetooth devices that move as they connect, with the battery of each earbud and the case, and notifications from the apps you pick.
+- **Alerts:** battery, low memory, Caps Lock, a muted microphone, volume and brightness, the keyboard language, Bluetooth devices that move as they connect, with the battery of each earbud and the case, and notifications from the apps you pick.
 - **Focus timer:** work and break rounds, which can pause your music.
 - **To-do:** a short list for today, with tasks that come back every day, and reminders at a time you choose.
 - **Calendar:** the month at a glance, one click from the date on the bar. With the to-do on, the list is beside it (or on its own card, if you prefer): click a day to see and add its tasks.
@@ -161,6 +161,9 @@ encrypted.
 While the second step of its setup guide is open, coming back to the settings window looks at the
 clipboard once for an app ID, which is a long number. Anything else is ignored and never kept.
 
+**Special keys.** To show what Caps Lock, the volume keys and the like did, Skylight only asks the system how those things are
+now: on or off, how loud, which language. It does not see what you type.
+
 **Clipboard.** Off by default. While its card is on, Skylight keeps the last 50 texts, links and pictures you copied, up to
 32 MB, in memory only. They are gone when it closes or you turn the card off. What a password manager marks as
 secret is not read, but not every app marks its secrets. Files are left out. Only if you turn on **Save pinned ones** are
@@ -200,12 +203,13 @@ until you turn it on. [What to know before you do](docs/plugins.md#is-it-safe)
 **Browsing plugins.** When you open "Browse plugins", Skylight gets the public list, the logos, and what you install
 from GitHub. While something from the list is installed and on, it gets the list once a day to look for new versions. Turn that off
 in the settings. As with any download, GitHub sees your internet address. Nothing else is sent.
+On a Windows PC without Python, a plugin that needs it makes Skylight download the small one from python.org once.
 
 **Lyrics.** Synced lyrics send the song title, artist and length to an online lyrics
-service. Turn them off in settings. Titles from a web
+service. Turn them off in the settings, or in the Windows setup. Titles from a web
 browser are not sent unless you made the browser your favourite player.
 
-**Updates.** The island asks GitHub after it opens, and then once a day, which release is the newest. The request
+**Updates.** The island asks GitHub after it opens, and then every 4 hours, which release is the newest. The request
 says nothing about you or your version. A new version is only downloaded and installed when you click
 **Update**. Turn the question off with **Check for updates**, under **General** in the settings.
 
@@ -214,6 +218,18 @@ recently merged pull requests through the [GitHub CLI](https://cli.github.com/) 
 and sign in once with `gh auth login`; Skylight reuses that existing session and never requests,
 reads, prints or stores a GitHub token. Results stay in memory, and clicking an alert opens the pull
 request, review, or check run in your browser.
+
+## Code signing policy
+
+Free code signing provided by [SignPath.io](https://about.signpath.io), certificate by
+[SignPath Foundation](https://signpath.org). This is for the Windows downloads, and still being set up: until it is
+done, they are not signed.
+
+- Committers and reviewers: [members of COPPSARY](https://github.com/orgs/COPPSARY/people)
+- Approvers: [owners of COPPSARY](https://github.com/orgs/COPPSARY/people?query=role%3Aowner)
+- Privacy policy: [what Skylight sends, and how to turn it off](#privacy)
+
+[How the downloads are signed](docs/signing.md)
 
 ## Build
 

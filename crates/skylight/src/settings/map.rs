@@ -69,9 +69,19 @@ pub(super) fn tabs(page: Page) -> &'static [(Page, &'static str)] {
 
 /// Where each tab is. They end beside the button to close.
 pub(super) fn tab_areas(page: Page) -> Vec<Area> {
-    let widths: Vec<f32> = tabs(page).iter().map(|t| units(tr(t.1)) * 7.4 + 28.0).collect();
+    let scale = tab_scale(page);
+    let widths: Vec<f32> = tabs(page).iter().map(|t| (units(tr(t.1)) * 7.2 + 20.0) * scale).collect();
     let mut x = CLOSE.0 - 12.0 - widths.iter().sum::<f32>();
     widths.into_iter().map(|w| { x += w; (x - w, TABS_AT, w, TABS_H) }).collect()
+}
+
+/// Keep the tabs beside the title when a section has many or long names.
+pub(super) fn tab_scale(page: Page) -> f32 {
+    let section = &SECTIONS[section(page)];
+    let width: f32 = section.tabs.iter().map(|t| units(tr(t.1)) * 7.2 + 20.0).sum();
+    let title_end = X + units(tr(section.name)) * 13.0 + 12.0;
+    let room = CLOSE.0 - 12.0 - title_end;
+    (room / width).clamp(0.0, 1.0)
 }
 
 #[cfg(test)]
@@ -94,7 +104,7 @@ mod tests {
     fn tabs_leave_room_for_the_title() {
         for s in &SECTIONS {
             let areas = tab_areas(s.tabs[0].0);
-            assert!(areas.first().is_none_or(|a| a.0 >= X + units(s.name) * 13.0), "{}", s.name);
+            assert!(areas.first().is_none_or(|a| a.0 >= X + units(tr(s.name)) * 13.0 + 12.0), "{}", s.name);
             assert!(areas.windows(2).all(|a| (a[0].0 + a[0].2 - a[1].0).abs() < 0.01));
         }
     }

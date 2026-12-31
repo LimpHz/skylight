@@ -11,7 +11,7 @@ impl Settings {
             let here = *page == self.marked().1;
             let over = self.at.is_some_and(|at| inside(*area, at));
             let ink = c.white(if here { 1.0 } else if over { 0.85 } else { 0.65 })?;
-            c.text.draw(c.dc, tr(name), style(13.5, 580.0, Align::Center), *area, &ink)?;
+            c.text.draw(c.dc, tr(name), style(13.5 * tab_scale(self.page), 580.0, Align::Center), *area, &ink)?;
         }
         Ok(())
     }

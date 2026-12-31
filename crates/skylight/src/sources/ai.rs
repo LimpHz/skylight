@@ -1,6 +1,6 @@
 //! AI coding tools: how much of each limit is used, and what they are doing.
-//! Two tools report through hooks and a named pipe, and one through a plugin
-//! that does the same. The other keeps a local log that is read from the end,
+//! Most report through hooks and a named pipe, and one through a plugin
+//! that does the same. Another keeps a local log that is read from the end,
 //! and uses the hooks only for its questions. No account tokens are touched.
 
 use super::apps::{exe, stem};
@@ -29,7 +29,9 @@ pub const AGENT: &str = ".gemini/antigravity";
 pub const PLUGGED: &str = ".config/opencode";
 /// GitHub Copilot's user-level hooks directory, independent of editor.
 pub const COPILOT: &str = ".copilot";
-pub const TOOLS: [&str; 5] = [HOOKED, LOGGED, AGENT, PLUGGED, COPILOT];
+pub const CURSOR: &str = ".cursor";
+pub const GROK: &str = ".grok";
+pub const TOOLS: [&str; 7] = [HOOKED, LOGGED, AGENT, PLUGGED, COPILOT, CURSOR, GROK];
 
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub struct Limit {
@@ -1113,7 +1115,7 @@ mod tests {
     #[test]
     fn names_come_from_the_folders() {
         assert!(TOOLS.iter().all(|t| name(t).chars().filter(|c| c.is_alphabetic()).all(char::is_alphabetic) && name(t).starts_with(char::is_uppercase)));
-        assert_eq!(TOOLS.map(name), ["Claude", "Codex", "Antigravity", "OpenCode", "GitHub Copilot"]);
+        assert_eq!(TOOLS.map(name), ["Claude", "Codex", "Antigravity", "OpenCode", "GitHub Copilot", "Cursor", "Grok"]);
     }
 
     #[test]

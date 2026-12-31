@@ -196,7 +196,7 @@ mod tests {
 
     #[test]
     fn files_go_on_a_board_and_come_back() {
-        let board = Board::unique();
+        let board = Board::unique().expect("a unique board should be available in this test");
         board.clear();
         // macOS takes a letter apart from its accent, which is the same file.
         let all = [PathBuf::from("/etc/hosts"), PathBuf::from("/tmp/a be\u{301}#.txt")];

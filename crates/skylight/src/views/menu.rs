@@ -97,8 +97,9 @@ pub enum Slide {
     FontSize,
     /// The glass of the settings window.
     Black,
-    /// A setting of the plugin on show, by its place in the list.
-    Plugin(u8),
+    /// A setting of the plugin on show, by the `mark` of its id. Its place in the
+    /// list changes when the plugin is updated while its page is open.
+    Plugin(u32),
 }
 
 /// Settings with a few values.
@@ -121,7 +122,7 @@ pub enum Which {
     Shape(u8),
     Tone(u8),
     /// As with `Slide`.
-    Plugin(u8),
+    Plugin(u32),
 }
 
 /// What the name being typed is for.
@@ -199,6 +200,10 @@ pub enum Pick {
     VisitNotice,
     Power,
     Devices,
+    Locks,
+    Mics,
+    Layouts,
+    Levels,
     Page(Page),
     Focus,
     Todo,
@@ -238,6 +243,10 @@ pub enum Pick {
     Tool(usize),
     /// Ask here before each command of the third tool.
     Commands,
+    /// Ask here before each command of Cursor.
+    CursorCommands,
+    /// Ask here before each command of Grok.
+    GrokCommands,
     Replies,
     /// What the AI tools are doing, and in which file.
     Steps,
@@ -292,6 +301,8 @@ pub enum Pick {
     App(String),
     /// Opens the app launcher.
     Launcher,
+    /// The page of the plugins, or how to get some.
+    PluginPage,
     LauncherCard,
     /// Switches a plugin on or off: its id, and the command the row shows.
     Plugin(String, Vec<String>),
@@ -304,6 +315,8 @@ pub enum Pick {
     PluginFolder,
     /// The website a plugin names.
     PluginSite(String),
+    /// On the closed island, or off it.
+    PluginPin(String),
     /// Reads the list of plugins again.
     StoreAgain,
     /// Installs or updates one: its id, and the command the row shows.
@@ -603,6 +616,6 @@ mod tests {
         assert_eq!(last_start(&[]), 0);
         assert_eq!(last_start(&[ROW; SHOWN]), 0);
         assert_eq!(last_start(&[ROW; SHOWN + 1]), 1);
-        assert_eq!(last_start(&[100.0, 100.0, 250.0]), 1);
+        assert_eq!(last_start(&[100.0, 200.0, 250.0]), 1);
     }
 }

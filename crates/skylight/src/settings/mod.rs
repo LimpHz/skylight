@@ -18,8 +18,9 @@ use crate::theme;
 use crate::tree;
 use crate::ui::{Canvas, Layer, Ui};
 use crate::views::call::AMBER;
+use crate::views::controls::{BLUE, GREEN, SWITCH};
 use crate::views::guide::{Guide, SIZE as ART};
-use crate::views::held::{Lens, Stage};
+use crate::views::held::Stage;
 use crate::views::menu::{End, Named, Page, Pick, Row, Slide, Which};
 use crate::views::pet::dot;
 use crate::views::parts::{self, icon, tinted};
@@ -95,8 +96,6 @@ const TILE: (f32, f32) = ((W - 2.0 * INSET - 12.0 * 4.0) / 5.0, 92.0);
 /// The same for the pets.
 const PETS: usize = 6;
 const PET: (f32, f32) = ((W - 2.0 * INSET - 10.0 * 5.0) / 6.0, 80.0);
-const GREEN: (f32, f32, f32) = (0.19, 0.82, 0.35);
-const BLUE: (f32, f32, f32) = (0.04, 0.52, 1.0);
 const RED: (f32, f32, f32) = (1.0, 0.27, 0.23);
 /// Red-400 (#F87171) and Red-600 (#DC2626) for custom-theme deletion UI.
 const RED_400: Rgb = (0.973, 0.443, 0.443);
@@ -124,7 +123,6 @@ const GUIDE: f32 = 500.0;
 const LINK: f32 = 68.0;
 /// The logo of a plugin, and the switch beside it.
 const BADGE: f32 = 38.0;
-const SWITCH: (f32, f32) = (46.0, 26.0);
 /// A click this soon after the page turned by itself was meant for the page
 /// before. Coming back to the window turns it, often with that same click.
 const SETTLE: Duration = Duration::from_millis(350);
@@ -132,17 +130,19 @@ const SETTLE: Duration = Duration::from_millis(350);
 pub enum Item {
     /// Starts a new group, with a small title above it.
     Head(&'static str),
+    /// The same, with a title that a plugin gave it.
+    Group(String),
     Row(Row),
-    Slide { label: Cow<'static, str>, unit: Cow<'static, str>, range: (u32, u32), at: u32, what: Slide },
+    Slide { label: Cow<'static, str>, note: String, unit: Cow<'static, str>, range: (u32, u32), at: u32, what: Slide },
     Choice {
-        label: &'static str,
+        label: Cow<'static, str>,
         note: String,
-        options: Vec<&'static str>,
+        options: Vec<Cow<'static, str>>,
         at: Option<usize>,
         what: Which,
     },
     /// One of several, from a list that opens on a click.
-    List { label: Cow<'static, str>, options: Vec<Cow<'static, str>>, at: Option<usize>, what: Which },
+    List { label: Cow<'static, str>, note: String, options: Vec<Cow<'static, str>>, at: Option<usize>, what: Which },
     /// Built-in themes, followed by user-created custom themes, followed by the
     /// special `Custom` tile (always last).
     Themes {
@@ -195,9 +195,10 @@ impl Item {
     fn height(&self) -> f32 {
         match self {
             Self::Head(title) if title.is_empty() => 16.0,
-            Self::Head(_) => 40.0,
+            Self::Group(title) if title.is_empty() => 16.0,
+            Self::Head(_) | Self::Group(_) => 40.0,
             Self::Row(r) if !r.note.is_empty() => 56.0,
-            Self::Choice { note, .. } if !note.is_empty() => 58.0,
+            Self::Choice { note, .. } | Self::Slide { note, .. } | Self::List { note, .. } if !note.is_empty() => 58.0,
             Self::Link { .. } => LINK,
             Self::Plugin(p) => if p.about.text.is_empty() { 66.0 } else { 85.0 },
             Self::Hint(_) => 34.0,
@@ -515,8 +516,8 @@ fn act(p: &Listed, right: f32, y: f32) -> Option<(Area, &Act)> {
 }
 
 /// Widths of the parts of a choice, from the text in them.
-fn parts(options: &[&str]) -> Vec<f32> {
-    options.iter().map(|o| units(o) * 7.1 + 22.0).collect()
+fn parts(options: &[impl AsRef<str>]) -> Vec<f32> {
+    options.iter().map(|o| units(o.as_ref()) * 7.1 + 22.0).collect()
 }
 
 pub struct Settings {
@@ -812,6 +813,7 @@ impl Settings {
             Page::Search => tr("Search"),
             _ => tr(SECTIONS[section(page)].name),
         };
+        let grew = items.len() != self.items.len();
         self.items = items;
         self.heights = self.items.iter().map(|item| measure_item_height(ui, item)).collect::<Result<Vec<_>>>()?;
         self.mark_item();
@@ -826,6 +828,12 @@ impl Settings {
             let sheet: Visual = self.sheet.cast()?;
             run1(ui, &sheet, "Offset.Y", &[(0.0, to + 14.0 * ui.scale), (1.0, to)], 300)?;
             run1(ui, &sheet, "Opacity", &[(0.0, 0.0), (1.0, 1.0)], 200)?;
+        } else if grew && ui.motion && page != Page::Search {
+            // Rows came or went, so others are elsewhere. That is easier on the eyes.
+            run1(ui, &self.sheet.cast()?, "Opacity", &[(0.0, 0.35), (1.0, 1.0)], 220)?;
+        }
+        if turned {
+            self.forget_list(ui)?;
         }
         self.draw(ui)
     }
@@ -1110,7 +1118,7 @@ impl Settings {
                     }
                 }
                 if let Item::List { options, .. } = item {
-                    areas.push(list_areas(options, r.start).0);
+                    areas.push(list_areas(options, &r).0);
                 }
                 let key = matches!(item, Item::Key { .. }).then_some((n, usize::MAX));
                 areas.iter().position(|a| inside(*a, at)).map(|i| (n, i)).or(key)
@@ -1156,10 +1164,12 @@ impl Settings {
             }
         }
         self.at = Some(aim.at);
+        // An open list lies over the rows below it, and closes with this.
+        let covered = self.unfolded.is_some();
         let pick = if meant && self.aimed(aim.at) == (aim.area, aim.what.clone()) { self.act(aim.at) } else { None };
         // The words beside a switch do nothing.
         let down = self.down_to(aim.at.1);
-        let words = aim.what.is_none() && self.placed().any(|(_, item, r)| r.contains(&down) && matches!(item, Item::Row(_)) && switch_area(item, &r).is_some());
+        let words = aim.what.is_none() && self.placed().any(|(_, item, r)| r.contains(&down) && idle(item, &r, covered));
         let pick = pick.filter(|_| !words || aim.at.0 < SIDE);
         self.at = Some(here);
         if pick.is_none() && aim.turns.is_some() {
@@ -1399,7 +1409,7 @@ impl Settings {
                 self.slide(i, x, false)
             }
             Item::List { options, at, what, .. } => {
-                if !inside(list_areas(options, from).0, (x, y)) {
+                if !inside(list_areas(options, &(from..from + self.items[i].height())).0, (x, y)) {
                     return None;
                 }
                 self.unfolded = Some(i);
@@ -1677,6 +1687,11 @@ impl Settings {
 
 }
 
+/// Whether a press on this row, beside its switch, does nothing.
+fn idle(item: &Item, r: &Range<f32>, covered: bool) -> bool {
+    !covered && matches!(item, Item::Row(_)) && switch_area(item, r).is_some()
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -1686,6 +1701,16 @@ mod tests {
         assert_eq!(note_item_height(56.0, 15.0), 56.0);
         assert_eq!(note_item_height(56.0, 34.0), 73.0);
         assert_eq!(link_item_height(LINK, 36.0), 84.0);
+    }
+
+    #[test]
+    fn an_option_that_lies_over_a_switch_counts() {
+        let row = Item::Row(Row::new("Clock", End::Switch(true), Pick::Quiet));
+        let place = 100.0..100.0 + row.height();
+        // Its words do nothing, but the list that is open over them does.
+        assert!(idle(&row, &place, false));
+        assert!(!idle(&row, &place, true));
+        assert!(!idle(&Item::Row(Row::new("More", End::More, Pick::Quiet)), &place, false));
     }
 
     #[test]
@@ -1721,7 +1746,7 @@ mod tests {
         let themes = Item::Themes { active_preset: Some(0), active_custom: None, custom: vec![] };
         assert_eq!(tiles(&themes, 0.0..600.0).len(), PRESETS.len());
 
-        let pills = Item::Choice { label: "Style".into(), note: String::new(), options: vec!["Island", "Notch"], at: Some(0), what: Which::Style };
+        let pills = Item::Choice { label: "Style".into(), note: String::new(), options: vec!["Island".into(), "Notch".into()], at: Some(0), what: Which::Style };
         let both = tiles(&pills, 100.0..158.0);
         assert!(both[1].1 == Pick::Choose(Which::Style, 1));
         assert_eq!((both[0].0 .1, both[0].0 .3), (100.0, 58.0));

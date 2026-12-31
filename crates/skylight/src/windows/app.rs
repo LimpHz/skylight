@@ -179,6 +179,10 @@ pub(super) fn animations_on() -> bool {
 const WM_MOUSELEAVE: u32 = 0x02A3;
 
 unsafe extern "system" fn input_proc(h: HWND, m: u32, w: WPARAM, l: LPARAM) -> LRESULT {
+    #[cfg(windows)]
+    if let Some(done) = window::bare(m) {
+        return done;
+    }
     let at = |a: &App| {
         let (x, y) = (l.0 as i16 as f32, (l.0 >> 16) as i16 as f32);
         // With the pointer called for, the air above the island counts too.
@@ -203,6 +207,8 @@ unsafe extern "system" fn input_proc(h: HWND, m: u32, w: WPARAM, l: LPARAM) -> L
             let shift = m == WM_MOUSEWHEEL && w.0 & 4 != 0;
             with(|a| a.wheel(if shift { -delta } else { delta }, shift || m == WM_MOUSEHWHEEL))
         }
+        #[cfg(windows)]
+        WM_HSCROLL => window::barred(w).and_then(|by| with(|a| a.wheel(by, true))),
         WM_APP => with(App::drain),
         window::WM_AGAIN => with(|a| a.open_settings(Page::Look)),
         // Not inside `with`, as this lasts until it is dropped.
@@ -223,6 +229,8 @@ unsafe extern "system" fn input_proc(h: HWND, m: u32, w: WPARAM, l: LPARAM) -> L
             let dark = unsafe { power::dark(l) } == Some(true);
             with(|a| a.sleeps(dark, a.locked))
         }
+        #[cfg(windows)]
+        WM_POWERBROADCAST if w.0 as u32 == PBT_POWERSETTINGCHANGE && unsafe { switches::lit(l) } => with(App::look_at_switches),
         // Also sent when someone else signs in, which changes nothing here.
         #[cfg(windows)]
         WM_WTSSESSION_CHANGE => match w.0 as u32 {

@@ -17,6 +17,7 @@ pub mod fastpair;
 pub mod favicon;
 pub mod github;
 pub mod levels;
+pub mod link;
 pub mod lyrics;
 pub mod media;
 pub mod memory;
@@ -32,6 +33,16 @@ pub mod launcher;
 pub mod pins;
 pub mod plugins;
 pub mod power;
+/// Python for plugins, where the system may come without it.
+#[cfg(windows)]
+#[path = "../windows/sources/python.rs"]
+pub mod python;
+#[cfg(not(windows))]
+pub mod python {
+    pub fn is(_: &str) -> bool { false }
+    pub fn own(_: &str) -> Option<std::path::PathBuf> { None }
+    pub fn bring() -> std::io::Result<()> { Err(std::io::ErrorKind::Unsupported.into()) }
+}
 pub mod reel;
 pub mod run;
 pub mod parcel;
@@ -52,6 +63,7 @@ mod pipewire;
 #[path = "../linux/sources/bus.rs"]
 pub mod bus;
 pub mod store;
+pub mod switches;
 
 /// The Core Audio calls that several Mac sources share.
 #[cfg(target_os = "macos")]
@@ -110,8 +122,12 @@ pub enum Event {
     Update(update::News),
     /// Master volume or output device changed.
     Volume,
+    /// Something that a special key of the keyboard changes is different now.
+    Switched,
     /// A Bluetooth device came or went, or told its battery level.
     Device(bluetooth::Device),
+    /// Headphones came or went, or told how full they are.
+    Worn,
     /// The next picture of a device that moves on its card.
     Frame(crate::views::device::Frame),
     /// The system's number for the power mode now in effect.
@@ -141,6 +157,10 @@ pub enum Event {
     Behind(Pane, Box<behind::Shot>),
     /// The user wants to see the settings of this plugin.
     PluginSettings(String),
+    /// A plugin changed settings of its own.
+    PluginChose(String, serde_json::Map<String, serde_json::Value>),
+    /// What the dock wants.
+    Dock(link::Ask),
     /// A plugin ran.
     Plugin(plugins::News),
     /// The list of plugins was read, or one of them installed.

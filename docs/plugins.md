@@ -6,11 +6,14 @@ A plugin adds a card of its own to the island. It is a folder with a small progr
 Skylight runs the program now and then, reads the card it prints, and draws it in your theme.
 
 - [Use one](#use-one)
+- [The dock](#the-dock)
+- [Skylight Control](#skylight-control)
 - [Is it safe?](#is-it-safe)
 - [Make one](#make-one)
 - [plugin.json](#pluginjson)
 - [Its logo](#its-logo)
 - [The card](#the-card)
+- [Controls](#controls)
 - [Buttons](#buttons)
 - [An app as its own plugin](#an-app-as-its-own-plugin)
 - [Share yours](#share-yours)
@@ -21,8 +24,18 @@ Skylight runs the program now and then, reads the card it prints, and draws it i
 
 1. In the settings, under **Plugins**, click **Browse plugins**.
 2. Click **Install** beside one. That turns it on as well. The line below its name says what it runs and what it needs,
-   such as [Python](https://www.python.org). **Get it** opens the website of an app that adds itself.
-3. Open the island and swipe sideways to find its card. With several plugins, scroll up or down on it for the others.
+   such as [Python](https://www.python.org), which Skylight gets by itself on Windows if it is missing. **Get it** opens the website of an app that adds itself.
+3. The island opens on its card.
+
+All plugins share one page. Swipe sideways on the open island to find it, click **Plugins** in the quick settings, or press
+Ctrl+Alt+U. A click on a logo at the top shows that plugin, and so does scrolling over the logos. The page opens on the one
+you used last.
+
+- A blue dot on a logo says that something is going on there, and an orange one that there is trouble. The card then says
+  what it is, with **Try again**. What it knew before stays, dimmed.
+- The pin puts the logo and a short value, such as `62°`, beside the time on the closed island. Up to 3 fit, and the first one
+  gives way to a fourth. It needs **Wide bar**, under **Island** in the settings.
+- The gear opens the settings of the plugin.
 
 The list has a new version when an **Update** button shows. Once you installed something from it, Skylight looks for new
 versions once a day. Both this and installing them by themselves are switches below your plugins. **Remove** is in the
@@ -39,6 +52,35 @@ Click **Open the plugins folder**, put the folder of the plugin in it, then come
 | Linux | `~/.config/Skylight/plugins` |
 
 Two to start from are in [examples/plugins](../examples/plugins). Both need Python.
+
+## The dock
+
+**Skylight Dock** is a glass dock in the place of the taskbar, for Windows. Click **Install** beside it under **Browse
+plugins**. Skylight downloads it then, and not before. The gear beside it has its settings. Turn it off or quit
+Skylight, and the taskbar is back. **Remove** deletes it.
+
+What it remembers is in `%APPDATA%\Skylight\dock`, and stays there if you remove it.
+Unlike the other plugins it runs all the time. Skylight tells it the theme, the focus timer, how many tasks are left,
+whether you are in a call, which AI tools are at work, and what the cards of your plugins show. What you copied and
+what AI tools write is never passed on, and nobody else can listen.
+
+## Skylight Control
+
+[Skylight Control](https://github.com/COPPSARY/skylight-control) looks after the fans, graphics, screen, battery and
+lights of a laptop, on Windows. Get it the same way, with **Install** under **Browse plugins**. It is a program of its
+own, with its own license.
+
+- Click **Open panel** on its card or press M4 or Ctrl+Shift+F12.
+- Its card has the modes, the temperatures, the fans and the battery, the keyboard light and the charge limit. What your laptop
+  does not have is left out.
+- Skylight starts, ends and updates it. It has no icon next to the clock.
+- If you have the app too, the plugin closes it and takes over its settings, as only one of them can set the fans. If
+  Skylight opens when you sign in, the app does not do that any more.
+- The laptop keeps the fan mode and curve you chose, also when Skylight quits or crashes.
+- Without Skylight, or on its own, use the app as before.
+
+These two are the only programs in the list. Skylight takes them from the releases on our own GitHub pages, and only if
+they are exactly the files that the list names.
 
 ## Is it safe?
 
@@ -92,6 +134,7 @@ Turn it on in the settings, and swipe to it on the open island.
 | `version` | Such as `1.0` | |
 | `website` | An address that starts with `https://`. The arrow in the settings opens it | |
 | `settings` | What the user can set. See below | |
+| `start` | An action, as of a [button](#buttons), that is done once when the plugin is turned on and each time Skylight starts | |
 
 `description`, `author`, `version` and `website` are only shown in the settings. Unless there is a ✓, nobody checked that they are true.
 
@@ -130,14 +173,22 @@ of Skylight shows them:
 | `type` | What the user sees | What the program gets |
 |---|---|---|
 | `switch` | A switch | `true` or `false` |
-| `choice` | A list with up to 15 `options`, each a word or an `id` with a `label` | The `id` |
+| `choice` | Up to three short `options` side by side, or a list with up to 15, each a word or an `id` with a `label` | The `id` |
 | `number` | A slider from `min` to `max`, with `unit` behind the number | A whole number |
 | `text` | A field to type in, with `hint` in it while it is empty | The text |
 | `secret` | The same for a key or a token. It is not shown again, and can be removed | The text |
 | `button` | A row to click | A run with `SKYLIGHT_ACTION` set to its `id`, while the plugin is on |
 
 Each needs an `id`, a `type` and a `label`, and no two can have the same `id` or `label`. `default` is what it begins
-with, but not for a secret. All but `choice` and `number` can have a `note`. There can be up to 24.
+with, but not for a secret. There can be up to 24. All of them can also have:
+
+| Name | What |
+|---|---|
+| `note` | A few words below the label |
+| `group` | Starts a new group with this title, which goes on until the next one |
+| `when` | Shows it only while another setting has a value: `{ "id": "unit", "is": "c" }`, or a list of values |
+
+Older versions of Skylight leave out `group`, `when`, and the `note` of a `choice` or `number`.
 
 Each run gets all of them as JSON in `SKYLIGHT_SETTINGS`, and a change runs the program at once:
 
@@ -150,7 +201,7 @@ Programs that yours starts get them too, so take `SKYLIGHT_SETTINGS` out first i
 
 If only the program knows some options, such as the microphones that are connected, its card can add them by the `id`
 of the setting: `"options": { "mic": ["Headset", "Webcam"] }`. A button on the card with the `id` `settings` opens the
-settings.
+settings. A [control](#controls) on the card with the `id` of a setting is that setting: what is chosen there is kept too.
 
 Skylight keeps them in `plugin-settings`, beside the plugins folder. Secrets are encrypted on Windows, and on macOS and
 Linux in a file that only the user can read. Removing an installed plugin in the settings removes them too.
@@ -172,15 +223,45 @@ The program prints one JSON object and ends. All of these can be left out:
 | `text` | A line in colour below it |
 | `lines` | Up to 2 smaller lines |
 | `long` | A text of up to 4000 letters that is shown whole. A very long one scrolls |
-| `icon` | `alert`, `bell`, `bolt`, `check`, `cross`, `drop`, `gauge`, `leaf`, `note`, `phone`, `photo`, `repeat`, `star` or `timer` |
+| `icon` | `alert`, `bell`, `bolt`, `check`, `cross`, `drop`, `gauge`, `leaf`, `mic`, `note`, `pause`, `phone`, `photo`, `repeat`, `star` or `timer` |
 | `color` | Such as `"#30d158"`. Dark ones are made lighter |
+| `controls` | Up to 6 [controls](#controls) |
 | `actions` | Up to 3 [buttons](#buttons) |
 | `url` | An address of the web, opened by a click on the card |
-| `badge` | A short value on the right, such as `"42%"`. It is on the closed island too |
+| `badge` | A short value on the right, such as `"42%"`. It is on the closed island too, and beside the logo of a pinned one |
 | `progress` | From `0` to `1`, as a bar with the percentage |
 | `live` | `true` puts it on the closed island too. Use it only while something is going on |
 | `bar` | What the closed island says in its small form, in place of the title |
 | `hidden` | `true` when there is nothing to show now |
+
+## Controls
+
+What the user can set and read on the card itself. They use the same words as the [settings](#its-settings):
+
+```json
+"controls": [
+  { "id": "mode", "type": "choice", "label": "Mode", "options": ["Quiet", { "id": "fast", "label": "Fast" }], "value": "fast" },
+  { "id": "light", "type": "number", "label": "Light", "min": 0, "max": 100, "unit": "%", "value": 40 },
+  { "id": "night", "type": "switch", "label": "At night", "value": true },
+  { "type": "values", "values": [{ "label": "CPU", "value": "62°", "progress": 0.6 }, { "label": "Fan", "value": "2400" }] },
+  { "type": "list", "rows": [{ "id": "7", "icon": "check", "text": "Fix the menu", "note": "2 h" }] }
+]
+```
+
+| `type` | What the user sees |
+|---|---|
+| `choice` | A switcher with 2 to 4 `options`. Without a `label` it takes the whole width |
+| `number` | A slider from `min` to `max`, with `unit` behind the number |
+| `switch` | A switch. It needs a `label` |
+| `values` | Up to 4 small values side by side, each with a `label`, and a bar if it has `progress` from `0` to `1` |
+| `list` | Up to 20 rows with an `icon`, a `text` and a `note`. One with an `id` or a `url` can be clicked |
+
+`value` is how it is now. When one is used, it moves at once and the program runs with `SKYLIGHT_ACTION` set to its `id`, and
+`SKYLIGHT_VALUE` to what was chosen: the `id` of an option, a whole number, or `true` or `false`. A slider is told when it is
+let go. If the new card has another `value`, or the program fails, the control goes back.
+
+What is wrong or too much is left out, and the rest is shown. Older versions of Skylight leave out all of them, so keep what
+matters in `title` and `text`.
 
 ## Buttons
 
@@ -190,12 +271,12 @@ The program prints one JSON object and ends. All of these can be left out:
 
 When one is clicked, the program runs at once, with the button's `id` in the environment variable
 `SKYLIGHT_ACTION`. It can print a new card. If it prints nothing, it is run again without the button, to
-see what changed. A button with a `url` opens that address of the web instead, and the program is not run.
+see what changed. A ring turns on the button until then. A button with a `url` opens that address of the web instead, and the program is not run.
 
 These are always set as well: `SKYLIGHT_PLUGIN_ID`, the name of the folder, and `SKYLIGHT_PLUGIN_DIR`, where it is.
 
-The same is on the standard input as JSON, for programs that would rather read that: `id`, `name`, `dir` and `action`,
-which is empty when no button was clicked.
+The same is on the standard input as JSON, for programs that would rather read that: `id`, `name`, `dir`, `action`,
+which is empty when nothing was clicked, and `value`.
 
 ## A plugin that runs Claude Code
 
@@ -258,7 +339,8 @@ There you also choose who updates it: Skylight, with an **Update** button for ea
 
 - A run is stopped after 10 seconds, or 64 KB of output.
 - What a run starts ends with it. Only what a button opened, such as a browser, stays.
-- If it fails, it is tried again later and later, up to 10 minutes. After 3 failures in a row its card goes away.
+- If it fails, it is tried again later and later, up to 10 minutes. Its card says why, and has
+  **Try again**.
 - Long text is cut, and characters that hide or reorder text show as □.
 
 ## Problems
@@ -267,7 +349,8 @@ The settings say below its name why a plugin failed. To see more, run its comman
 
 | It says | What to do |
 |---|---|
-| Could not start | The program is not installed, or not found. Try its command in a new terminal |
-| Failed with code … | The program ended with an error. Code 9009 on Windows means Python is not installed |
+| Could not start | The program is not installed, or not found. Restart Skylight after installing it |
+| Getting Python, which it needs | Windows comes without Python. Skylight gets the small one from [python.org](https://www.python.org) once, for plugins only, and keeps it in its own folder |
+| Failed with code … | The program ended with an error |
 | What it printed is not a card | It has to print one JSON object and nothing else |
 | Its command is too long to show here | Put the command in a script, and run that |

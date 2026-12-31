@@ -46,9 +46,13 @@ const SPONSOR: &str = "https://github.com/sponsors/COPPSARY";
 /// Whether the to-do and the calendar share a card. Only a choice with both on.
 fn cards(c: &Config) -> Option<Item> {
     (c.todo_card && c.calendar_card).then(|| Item::Choice {
-        label: tr("To-do and calendar"), note: tr("Side by side on one card, or each on its own").into(),
-        options: vec![tr("One card"), tr("Two cards")], at: Some(!c.todo_beside as usize), what: Which::Cards,
+        label: tr("To-do and calendar").into(), note: tr("Side by side on one card, or each on its own").into(),
+        options: words([tr("One card"), tr("Two cards")]), at: Some(!c.todo_beside as usize), what: Which::Cards,
     })
+}
+
+fn words(all: impl IntoIterator<Item = &'static str>) -> Vec<std::borrow::Cow<'static, str>> {
+    all.into_iter().map(Into::into).collect()
 }
 
 fn switch(label: &str, on: bool, pick: Pick) -> Row {
@@ -129,7 +133,12 @@ impl App {
 
     /// What the user wants from the tools besides the usual.
     pub(super) fn extra(&self) -> connect::Extra {
-        connect::Extra { commands: self.config.commands, steps: self.config.steps }
+        connect::Extra {
+            commands: self.config.commands,
+            cursor_commands: self.config.cursor_commands,
+            grok_commands: self.config.grok_commands,
+            steps: self.config.steps,
+        }
     }
 
     /// Brings the island and the connected tools in line with the switches for
@@ -160,7 +169,9 @@ impl App {
             0 => self.config.hooked = on,
             1 => self.config.logged = on,
             2 => self.config.agent = on,
-            _ => self.config.plugged = on,
+            3 => self.config.plugged = on,
+            4 => self.config.cursor = on,
+            _ => self.config.grok = on,
         }
         if i == 0 {
             ai::recall();
@@ -204,6 +215,10 @@ impl App {
                         (_, true, false) if i == 2 => tr("On. Appears after your next message"),
                         // It loads plugins only as it starts.
                         (_, true, false) if i == 3 => tr("On. Appears after you restart it"),
+                        // Cursor reads its hooks for the next message.
+                        (_, true, false) if i == 4 => tr("On. Appears after your next message"),
+                        // Grok loads hooks when a session starts.
+                        (_, true, false) if i == 5 => tr("On. Appears after you start a new session"),
                         (_, true, false) => tr("On. Appears after your next message in a terminal"),
                         (_, true, true) => tr_ctx("On", "ai"),
                     };
@@ -220,6 +235,16 @@ impl App {
                         let label = fill(tr("Approve {} commands here"), &[("", &ai::name(tool))]);
                         let note = tr("Asks before every one, even those it runs by itself");
                         rows.push(switch(&label, c.commands, Pick::Commands).note(note.into()));
+                    }
+                    if i == 4 && found && on {
+                        let label = fill(tr("Approve {} commands here"), &[("", &ai::name(tool))]);
+                        let note = tr("Asks before each shell command");
+                        rows.push(switch(&label, c.cursor_commands, Pick::CursorCommands).note(note.into()));
+                    }
+                    if i == 5 && found && on {
+                        let label = fill(tr("Approve {} commands here"), &[("", &ai::name(tool))]);
+                        let note = tr("Asks before each shell command");
+                        rows.push(switch(&label, c.grok_commands, Pick::GrokCommands).note(note.into()));
                     }
                 }
                 rows.push(switch(tr("Show AI usage"), c.usage, Pick::Usage).note(tr("Finished work and requests still appear").into()));
@@ -313,6 +338,7 @@ impl App {
             more(tr("Notifications"), Page::System),
             more(tr("Calls"), Page::Talk),
             Row::new(tr("App launcher"), End::More, Pick::Launcher),
+            Row::new(tr("Plugins"), End::More, Pick::PluginPage),
         ];
         if self.config.shelf && self.config.shelf_phone {
             rows.push(Row::new(tr("Connect a phone"), End::More, Pick::DialPhone));
@@ -364,7 +390,7 @@ impl App {
     fn items(&self, page: Page, trouble: Option<String>) -> Vec<Item> {
         let c = &self.config;
         let t = &c.theme;
-        let slide = |label: &'static str, unit: &'static str, range, at, what| Item::Slide { label: label.into(), unit: unit.into(), range, at, what };
+        let slide = |label: &'static str, unit: &'static str, range, at, what| Item::Slide { label: label.into(), note: String::new(), unit: unit.into(), range, at, what };
         let on = |label: &str, on, pick, note: &str| Item::Row(switch(label, on, pick).note(note.into()));
         let mut items = vec![Item::Head("")];
         match page {
@@ -546,21 +572,21 @@ impl App {
             }
             Page::Island => {
                 items.push(Item::Choice {
-                    label: tr("Style"), note: tr("Floating, or joined to the edge of the screen").into(),
-                    options: vec![tr("Island"), tr("Notch")], at: Some(c.notch as usize), what: Which::Style,
+                    label: tr("Style").into(), note: tr("Floating, or joined to the edge of the screen").into(),
+                    options: words([tr("Island"), tr("Notch")]), at: Some(c.notch as usize), what: Which::Style,
                 });
                 // Only a screen with a camera has the choice.
                 let camera = self.windows.camera().is_some();
                 if camera {
                     items.push(Item::Choice {
-                        label: tr("Notch layout"), note: tr("Under the camera, or a part on each side of it").into(),
-                        options: vec![tr("Below"), tr("Split")], at: Some(c.notch_split as usize), what: Which::NotchLayout,
+                        label: tr("Notch layout").into(), note: tr("Under the camera, or a part on each side of it").into(),
+                        options: words([tr("Below"), tr("Split")]), at: Some(c.notch_split as usize), what: Which::NotchLayout,
                     });
                 }
                 if camera && c.notch_split {
                     items.push(Item::Choice {
-                        label: tr("Split bar"), note: tr("Short leaves more of the menu bar free").into(),
-                        options: vec![tr("Short"), tr("Long")], at: Some(c.split_long as usize), what: Which::SplitLength,
+                        label: tr("Split bar").into(), note: tr("Short leaves more of the menu bar free").into(),
+                        options: words([tr("Short"), tr("Long")]), at: Some(c.split_long as usize), what: Which::SplitLength,
                     });
                 }
                 // Split, it is always the wide bar.
@@ -574,8 +600,8 @@ impl App {
                 #[cfg(not(target_os = "linux"))]
                 let hiding = tr("Over apps, or until you call it");
                 items.push(Item::Choice {
-                    label: tr("Auto hide"), note: hiding.into(),
-                    options: vec![tr("Off"), tr("Over apps"), tr_ctx("Always", "hide")], at: HIDING.iter().position(|h| *h == c.hide), what: Which::Hide,
+                    label: tr("Auto hide").into(), note: hiding.into(),
+                    options: words([tr("Off"), tr("Over apps"), tr_ctx("Always", "hide")]), at: HIDING.iter().position(|h| *h == c.hide), what: Which::Hide,
                 });
                 if c.hide != Hide::Off {
                     let key = if c.shortcuts && !c.keys[0].is_empty() { fill(tr("{} always works"), &[("", &c.keys[0])]) } else { tr("Set a shortcut to call it otherwise").into() };
@@ -588,12 +614,12 @@ impl App {
             Page::Movement => {
                 let note = if os::animations_on() { "" } else { tr(UNANIMATED) };
                 items.push(Item::Choice {
-                    label: tr("Animations"), note: note.into(), options: vec![tr(LIKE_SYSTEM), tr("On"), tr("Off")],
+                    label: tr("Animations").into(), note: note.into(), options: words([tr(LIKE_SYSTEM), tr("On"), tr("Off")]),
                     at: MOTIONS.iter().position(|m| *m == c.motion), what: Which::Animations,
                 });
                 items.push(Item::Choice {
-                    label: tr("One swipe moves"), note: tr("Several goes further with a long or strong swipe").into(),
-                    options: vec![tr("One card"), tr("Several")], at: Some(!c.single as usize), what: Which::Swipe,
+                    label: tr("One swipe moves").into(), note: tr("Several goes further with a long or strong swipe").into(),
+                    options: words([tr("One card"), tr("Several")]), at: Some(!c.single as usize), what: Which::Swipe,
                 });
                 items.push(on(tr("Stretch when pulled"), c.stretchy, Pick::Stretchy, tr("Follows your fingers and springs back")));
             }
@@ -616,19 +642,26 @@ impl App {
                 if c.power {
                     items.push(slide(tr("Low battery at"), "%", (5, 50), c.low, Slide::Low));
                 }
+                let keys = if cfg!(target_os = "macos") { "Caps Lock" } else { tr("Caps Lock, Num Lock and Scroll Lock") };
+                items.push(on(tr("Lock keys"), c.locks, Pick::Locks, keys));
+                items.push(on(tr("Microphone mute"), c.mics, Pick::Mics, ""));
+                items.push(on(tr("Keyboard language"), c.layouts, Pick::Layouts, tr("The system shows this too")));
+                // A Mac lets no app ask how bright its screen is.
+                let levels = if cfg!(target_os = "macos") { tr("Volume") } else { tr("Volume and brightness") };
+                items.push(on(levels, c.levels, Pick::Levels, tr("The system shows this too")));
                 items.push(on(tr("Bluetooth devices"), c.devices, Pick::Devices, tr("Headphones, earbuds, keyboards and more")));
                 if c.devices {
                     for (i, d) in bluetooth::worn().into_iter().take(4).enumerate() {
                         let (thing, tone) = c.look_of(&d);
                         if d.kind == bluetooth::Kind::Earbuds {
                             items.push(Item::Choice {
-                                label: tr("Shape"), note: d.name.clone(), options: vec![tr("Stem"), tr("Round"), tr("Sport")],
+                                label: tr("Shape").into(), note: d.name.clone(), options: words([tr("Stem"), tr("Round"), tr("Sport")]),
                                 at: BUDS.iter().position(|b| Thing::Buds(*b) == thing), what: Which::Shape(i as u8),
                             });
                         }
                         items.push(Item::Choice {
-                            label: tr("Colour"), note: d.name.clone(),
-                            options: vec![tr("White"), tr("Black"), tr("Silver"), tr("Blue"), tr("Pink")],
+                            label: tr("Colour").into(), note: d.name.clone(),
+                            options: words([tr("White"), tr("Black"), tr("Silver"), tr("Blue"), tr("Pink")]),
                             at: Tone::ALL.iter().position(|t| *t == tone), what: Which::Tone(i as u8),
                         });
                     }
@@ -637,8 +670,8 @@ impl App {
                 }
                 items.push(Item::Head(tr("Memory")));
                 items.push(Item::Choice {
-                    label: tr("Memory use"), note: tr("Shows by itself when memory runs low").into(),
-                    options: vec![tr("Off"), tr("When open"), tr("Always")], at: MEMORY.iter().position(|m| *m == c.memory), what: Which::Memory,
+                    label: tr("Memory use").into(), note: tr("Shows by itself when memory runs low").into(),
+                    options: words([tr("Off"), tr("When open"), tr("Always")]), at: MEMORY.iter().position(|m| *m == c.memory), what: Which::Memory,
                 });
             }
             Page::Notices => {
@@ -750,12 +783,20 @@ impl App {
                 let fields = std::mem::take(&mut p.settings);
                 p.alone = true;
                 items.push(Item::Plugin(Box::new(p)));
-                items.push(Item::Head(""));
+                // The dock is not on the island.
+                if on && id != plugins::DOCK {
+                    let wide = c.wide || c.notch_split && self.windows.camera().is_some();
+                    let note = if wide { tr("Its logo and a short value, beside the time") } else { tr("Needs Wide bar, under Island") };
+                    let pin = switch(tr("Show on the closed island"), c.plugin_pins.contains(&id), Pick::PluginPin(id.clone()));
+                    items.push(Item::Row(pin.note(note.into())));
+                    items.push(Item::Hint(tr("Swipe sideways on the open card to find it").into()));
+                }
                 if let Some(trouble) = &trouble {
+                    items.push(Item::Head(""));
                     items.push(Item::Row(Row { label: tr("Changes were not saved").into(), note: trouble.clone(), end: End::Nothing, pick: None }));
                 }
                 let values = plugins::knobs::values(&id, &fields);
-                items.extend(fields.into_iter().enumerate().map(|(n, f)| setting(&id, n, f, &values, on)));
+                items.extend(plugin_settings(&id, fields, &values, on));
                 items.push(Item::Hint(fill(tr("{name} gets what you set here. Skylight itself sends it nowhere"), &[("name", &name)])));
             }
             Page::Store => {
@@ -798,7 +839,7 @@ impl App {
                     None => tr("Or copy your own and paste it below").into(),
                 };
                 items.push(Item::Choice {
-                    label: tr("Emoji"), note, options: EMOJI.to_vec(),
+                    label: tr("Emoji").into(), note, options: words(EMOJI),
                     at: EMOJI.iter().position(|e| *e == c.bar_icon), what: Which::BarIcon,
                 });
                 items.push(Item::Row(Row::new(tr("Paste emoji or emoticon"), End::Nothing, Pick::PasteIcon)));
@@ -811,9 +852,10 @@ impl App {
                 let note = if self.taken.is_empty() { String::new() } else { fill(tr("{} in use elsewhere"), &[("", &self.taken.join(", "))]) };
                 items.push(on(tr("Keyboard shortcuts"), c.shortcuts, Pick::Keys, &note));
                 items.push(Item::Head(tr("Click one, then press the keys. Backspace removes it")));
-                let labels = [tr("Open or close"), tr("Next player"), tr("Play or pause"), tr("Open the clipboard"), tr("App launcher")];
-                // The clipboard's does nothing without its card.
-                for (which, label) in labels.into_iter().enumerate().filter(|(which, _)| *which != 3 || c.clip_card) {
+                let labels = [tr("Open or close"), tr("Next player"), tr("Play or pause"), tr("Open the clipboard"), tr("App launcher"), tr("Plugins")];
+                // The clipboard's does nothing without its card, nor the plugins' without any.
+                let of_use = |which: usize| match which { 3 => c.clip_card, 5 => self.state.has(Kind::Plugin), _ => true };
+                for (which, label) in labels.into_iter().enumerate().filter(|(which, _)| of_use(*which)) {
                     items.push(Item::Key { label, value: c.keys[which].clone(), which });
                 }
             }
@@ -831,12 +873,12 @@ impl App {
                 items.push(on(tr("Hide from screenshots and sharing"), c.private, Pick::Private, glass));
                 let langs = Lang::all();
                 items.push(Item::List {
-                    label: tr("Language").into(),
+                    label: tr("Language").into(), note: String::new(),
                     options: langs.iter().map(|l| l.label().into()).collect(),
                     at: langs.iter().position(|l| *l == c.lang), what: Which::Language,
                 });
                 items.push(Item::Choice {
-                    label: tr("Font"), note: String::new(), options: FONTS.iter().map(|f| tr(f.0)).collect(),
+                    label: tr("Font").into(), note: String::new(), options: words(FONTS.iter().map(|f| tr(f.0))),
                     at: FONTS.iter().position(|f| f.1 == c.font.as_deref()), what: Which::Font,
                 });
                 // Older versions of Windows cannot look behind just one window.
@@ -845,7 +887,7 @@ impl App {
                 }
                 items.push(Item::Head(""));
                 items.push(Item::Row(self.version_row()));
-                items.push(on(tr("Check for updates"), c.updates, Pick::Updates, tr("Asks GitHub once a day. Installs nothing without your click")));
+                items.push(on(tr("Check for updates"), c.updates, Pick::Updates, tr("Asks GitHub every 4 hours. Installs nothing without your click")));
                 items.push(Item::Row(Row::new(tr("Support Skylight"), End::More, Pick::Sponsor)));
                 items.push(Item::Row(Row::new(tr("Quit Skylight"), End::Nothing, Pick::Quit)));
             }
@@ -1084,6 +1126,8 @@ impl App {
             Pick::Page(to) => page = to,
             Pick::Window => return self.open_settings(Page::Look),
             Pick::Launcher => return self.open_launcher(),
+            Pick::PluginPage if self.state.has(Kind::Plugin) => return self.key(6),
+            Pick::PluginPage => return self.open_settings(Page::Plugins),
             Pick::DialPhone => return self.dial_phone(),
             Pick::Close => return self.close_settings(),
             Pick::Chat => return self.open_settings(Page::Talk),
@@ -1357,7 +1401,7 @@ impl App {
             }
             Pick::Slide(Slide::Plugin(n), to, done) => {
                 if let Some(id) = &self.plugin_page {
-                    trouble = set_plugin(id, place(n), |_| Some(to.into()), done);
+                    trouble = set_plugin(id, |f| mark(&f.id) == n, |_| Some(to.into()), done);
                 }
             }
             Pick::Slide(what, to, _) => {
@@ -1428,7 +1472,7 @@ impl App {
             Pick::Choose(Which::Plugin(n), i) => {
                 if let Some(id) = &self.plugin_page {
                     let chosen = |f: &Field| if let Knob::Choice(all) = &f.kind { Some(all.get(i)?.0.clone().into()) } else { None };
-                    trouble = set_plugin(id, place(n), chosen, true);
+                    trouble = set_plugin(id, |f| mark(&f.id) == n, chosen, true);
                 }
             }
             Pick::Choose(Which::Memory, i) => c.memory = MEMORY[i],
@@ -1467,6 +1511,10 @@ impl App {
             Pick::VisitNotice => c.visit_notice ^= true,
             Pick::Power => c.power ^= true,
             Pick::Devices => c.devices ^= true,
+            Pick::Locks => c.locks ^= true,
+            Pick::Mics => c.mics ^= true,
+            Pick::Layouts => c.layouts ^= true,
+            Pick::Levels => c.levels ^= true,
             Pick::GitHub => c.github ^= true,
             Pick::GitHubChecks => c.github_checks ^= true,
             Pick::GitHubReviewRequests => c.github_review_requests ^= true,
@@ -1559,7 +1607,11 @@ impl App {
                 if c.notify.contains(&app) { c.notify.retain(|n| *n != app) } else { c.notify.push(app) }
                 self.notices.allow(c.notify.clone());
             }
-            Pick::Plugin(id, command) => trouble = plugins::switch(&id, command).err().map(|e| e.to_string()),
+            Pick::Plugin(id, command) => {
+                self.awaited = (!plugins::runs(&id)).then(|| id.clone());
+                trouble = plugins::switch(&id, command).err().map(|e| e.to_string());
+                self.sync_plugins()?;
+            }
             Pick::PluginSettings(id) => {
                 self.plugin_page = Some(id);
                 page = Page::Plugin;
@@ -1575,10 +1627,19 @@ impl App {
                     s.start_rename(&self.ui, Named::Plugin(id, field), now.unwrap_or_default())?;
                 }
             }
-            Pick::PluginDo(id, action) => plugins::click(&id, &action),
+            Pick::PluginDo(id, action) => plugins::click(&id, &action, None),
+            Pick::PluginPin(id) => {
+                let on = plugins::on();
+                c.plugin_pins = plugin::pinned(&c.plugin_pins, &id, |id| on.iter().any(|o| o.id == id));
+                self.pins_changed()?;
+            }
             Pick::PluginSite(address) => launch::web(&address),
             Pick::StoreAgain => store::read(false, true),
-            Pick::Install(id, command) => store::install(&id, &command),
+            Pick::Install(id, command) => {
+                // Not for a new version of one that is on.
+                self.awaited = (!plugins::runs(&id)).then(|| id.clone());
+                store::install(&id, &command);
+            }
             Pick::Uninstall(id) => {
                 trouble = store::remove(&id).err().map(|e| e.to_string());
                 self.sync_plugins()?;
@@ -1592,11 +1653,27 @@ impl App {
                 launch::web(&folder.to_string_lossy());
             }
             Pick::Commands => {
-                let extra = connect::Extra { commands: !c.commands, steps: c.steps };
+                let extra = connect::Extra { commands: !c.commands, cursor_commands: c.cursor_commands, grok_commands: c.grok_commands, steps: c.steps };
                 let failed = connect::set(2, true, extra).err();
                 trouble = failed.map(|e| fill(tr("{} was not changed: {e}"), &[("", &ai::name(ai::AGENT)), ("e", &e)]));
                 if trouble.is_none() {
                     c.commands ^= true;
+                }
+            }
+            Pick::CursorCommands => {
+                let extra = connect::Extra { commands: c.commands, cursor_commands: !c.cursor_commands, grok_commands: c.grok_commands, steps: c.steps };
+                let failed = connect::set(4, true, extra).err();
+                trouble = failed.map(|e| fill(tr("{} was not changed: {e}"), &[("", &ai::name(ai::CURSOR)), ("e", &e)]));
+                if trouble.is_none() {
+                    c.cursor_commands ^= true;
+                }
+            }
+            Pick::GrokCommands => {
+                let extra = connect::Extra { commands: c.commands, cursor_commands: c.cursor_commands, grok_commands: !c.grok_commands, steps: c.steps };
+                let failed = connect::set(5, true, extra).err();
+                trouble = failed.map(|e| fill(tr("{} was not changed: {e}"), &[("", &ai::name(ai::GROK)), ("e", &e)]));
+                if trouble.is_none() {
+                    c.grok_commands ^= true;
                 }
             }
             Pick::Tool(i) => {
@@ -1940,6 +2017,9 @@ impl App {
         if self.config.notify != before.notify {
             self.notices.allow(self.config.notify.clone());
         }
+        if self.config.plugin_pins != before.plugin_pins {
+            self.pins_changed()?;
+        }
         if self.config.shortcuts != before.shortcuts || self.config.keys != before.keys || self.config.clip_card != before.clip_card {
             self.set_keys();
         }
@@ -2052,6 +2132,7 @@ impl App {
             self.set_font()?;
             self.repaint()?;
         }
+        self.tell_theme();
         self.watch();
         Ok(())
     }
@@ -2073,6 +2154,7 @@ impl App {
     /// Updates the island outline, light colour, and optional cover background tint in place.
     pub(super) fn apply_line(&mut self, animate: bool) -> Result<()> {
         let (theme, fill) = self.island_colours(self.shown_theme());
+        self.tell_theme();
         self.main.set_line(&self.ui, &theme, fill, animate)?;
         self.bubble.set_line(&self.ui, &Theme { snow: false, tree: false, ribbon: false, angel: false, ..theme }, fill, animate)?;
         #[cfg(windows)]
@@ -2315,7 +2397,25 @@ impl App {
         if !self.config.clip_card {
             wanted[3].clear();
         }
+        if !self.state.has(Kind::Plugin) {
+            wanted[5].clear();
+        }
         self.taken = if self.config.shortcuts { keys::set(self.windows.input, &wanted) } else { vec![] };
+    }
+
+    /// Puts a plugin on the bar, or takes it off.
+    pub(super) fn pin_plugin(&mut self, id: &str) -> Result<()> {
+        let on = plugins::on();
+        self.config.plugin_pins = plugin::pinned(&self.config.plugin_pins, id, |id| on.iter().any(|o| o.id == id));
+        self.save_config();
+        self.pins_changed()
+    }
+
+    pub(super) fn pins_changed(&mut self) -> Result<()> {
+        if let Some(view) = &mut self.views.plugins {
+            view.pin(&self.ui, &self.config.plugin_pins)?;
+        }
+        self.plugins_changed()
     }
 
     /// Saves what is pinned from now on, or deletes what was saved.
@@ -2410,8 +2510,16 @@ fn apply_external_ai_consent(before: &Config, incoming: &mut Config) {
     if !before.plugged && incoming.plugged {
         incoming.plugged = false;
     }
+    if !before.cursor && incoming.cursor {
+        incoming.cursor = false;
+    }
+    if !before.grok && incoming.grok {
+        incoming.grok = false;
+    }
     // Command approval prompts may only be changed explicitly in the settings window.
     incoming.commands = before.commands;
+    incoming.cursor_commands = before.cursor_commands;
+    incoming.grok_commands = before.grok_commands;
 }
 
 fn external_ai_disconnects(before: &Config, now: &Config) -> [bool; ai::TOOLS.len()] {
@@ -2420,6 +2528,8 @@ fn external_ai_disconnects(before: &Config, now: &Config) -> [bool; ai::TOOLS.le
         before.logged && !now.logged,
         before.agent && !now.agent,
         before.plugged && !now.plugged,
+        before.cursor && !now.cursor,
+        before.grok && !now.grok,
     ]
 }
 
@@ -2484,8 +2594,29 @@ fn github_status_note_at(enabled: bool, status: &github::GhStatus, now_epoch: u6
     }
 }
 
-/// A setting of the plugin `id`, the `n`th, as a row of the window.
-fn setting(id: &str, n: usize, f: Field, values: &serde_json::Map<String, serde_json::Value>, on: bool) -> Item {
+/// All settings of the plugin `id` that matter now, in their groups.
+fn plugin_settings(id: &str, fields: Vec<Field>, values: &serde_json::Map<String, serde_json::Value>, on: bool) -> Vec<Item> {
+    let (mut items, mut group) = (vec![], Some(String::new()));
+    for mut f in fields {
+        if !f.group.is_empty() {
+            group = Some(std::mem::take(&mut f.group));
+        }
+        // A group of which nothing matters has no title either.
+        if f.counts(values) {
+            items.extend(group.take().map(Item::Group));
+            items.push(setting(id, f, values, on));
+        }
+    }
+    items
+}
+
+/// Few and short enough to be seen side by side.
+fn side_by_side(options: &[plugins::knobs::Choice]) -> bool {
+    (2..=3).contains(&options.len()) && options.iter().map(|o| o.1.chars().count()).sum::<usize>() <= 26
+}
+
+/// A setting of the plugin `id` as a row of the window.
+fn setting(id: &str, f: Field, values: &serde_json::Map<String, serde_json::Value>, on: bool) -> Item {
     let value = values.get(&f.id);
     let text = value.and_then(|v| v.as_str()).unwrap_or_default().to_owned();
     match f.kind {
@@ -2499,11 +2630,13 @@ fn setting(id: &str, n: usize, f: Field, values: &serde_json::Map<String, serde_
                 let label = plugins::plain(&text, 36);
                 (!label.is_empty()).then(|| { all.push((text, label)); all.len() - 1 })
             });
-            Item::List { label: f.label.into(), options: all.into_iter().map(|o| o.1.into()).collect(), at, what: Which::Plugin(n as u8) }
+            let (label, note, few, what) = (f.label.into(), f.note, side_by_side(&all), Which::Plugin(mark(&f.id)));
+            let options = all.into_iter().map(|o| o.1.into()).collect();
+            if few { Item::Choice { label, note, options, at, what } } else { Item::List { label, note, options, at, what } }
         }
         Knob::Number(from, to, unit) => {
             let now = value.and_then(|v| v.as_u64()).map_or(from, |v| v as u32);
-            Item::Slide { label: f.label.into(), unit: unit.into(), range: (from, to), at: now, what: Slide::Plugin(n as u8) }
+            Item::Slide { label: f.label.into(), note: f.note, unit: unit.into(), range: (from, to), at: now, what: Slide::Plugin(mark(&f.id)) }
         }
         Knob::Text | Knob::Secret => {
             let secret = f.kind == Knob::Secret;
@@ -2515,10 +2648,9 @@ fn setting(id: &str, n: usize, f: Field, values: &serde_json::Map<String, serde_
     }
 }
 
-/// The setting at this place.
-fn place(n: u8) -> impl FnMut(&Field) -> bool {
-    let mut left = n as i32;
-    move |_| { left -= 1; left < 0 }
+/// A short stand-in for the id of a setting (FNV-1a).
+fn mark(id: &str) -> u32 {
+    id.bytes().fold(0x811c_9dc5, |m, b| (m ^ b as u32).wrapping_mul(0x0100_0193))
 }
 
 /// Changes the first setting of a plugin that `which` picks. Gives what went wrong.
@@ -2532,6 +2664,28 @@ fn set_plugin(id: &str, which: impl FnMut(&Field) -> bool, to: impl FnOnce(&Fiel
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn settings_of_a_plugin_come_in_groups_and_only_when_they_matter() {
+        let fields = plugins::knobs::fields(&serde_json::json!({ "settings": [
+            { "group": "Look", "id": "look", "type": "choice", "label": "Style", "options": ["island", "own"] },
+            { "id": "glass", "type": "choice", "label": "Glass", "options": ["a", "b", "c", "d"], "when": { "id": "look", "is": "own" } },
+            { "group": "Rest", "id": "size", "type": "number", "label": "Size", "note": "How large", "when": { "id": "look", "is": "own" } },
+        ] }));
+        let shown = |look: &str| {
+            let values = serde_json::json!({ "look": look, "glass": "a", "size": 3 });
+            plugin_settings("p", fields.clone(), values.as_object().unwrap(), true)
+        };
+        let few = shown("island");
+        assert!(matches!(&few[..], [Item::Group(g), Item::Choice { .. }] if g == "Look"));
+        let all = shown("own");
+        // A click finds each by its id, wherever an update puts it.
+        assert!(matches!(&all[..], [
+            Item::Group(_), Item::Choice { .. }, Item::List { what: Which::Plugin(glass), .. },
+            Item::Group(g), Item::Slide { note, what: Slide::Plugin(size), .. },
+        ] if g == "Rest" && note == "How large" && *glass == mark("glass") && *size == mark("size")));
+        assert_ne!(mark("glass"), mark("size"));
+    }
 
     #[test]
     fn an_emoji_or_emoticon_can_be_the_icon() {
@@ -2572,23 +2726,27 @@ mod tests {
 
     #[test]
     fn external_ai_edits_disconnect_disabled_tools_and_never_enable_hooks() {
-        let all_off = Config { hooked: false, logged: false, agent: false, plugged: false, commands: true, ..Config::default() };
-        let mut incoming_on = Config { hooked: true, logged: true, agent: true, plugged: true, commands: false, ..Config::default() };
+        let all_off = Config { hooked: false, logged: false, agent: false, plugged: false, cursor: false, grok: false, commands: true, cursor_commands: true, grok_commands: true, ..Config::default() };
+        let mut incoming_on = Config { hooked: true, logged: true, agent: true, plugged: true, cursor: true, grok: true, commands: false, cursor_commands: false, grok_commands: false, ..Config::default() };
         apply_external_ai_consent(&all_off, &mut incoming_on);
         assert!(!incoming_on.hooked);
         assert!(!incoming_on.agent);
         assert!(!incoming_on.plugged);
+        assert!(!incoming_on.cursor);
+        assert!(!incoming_on.grok);
         assert!(incoming_on.commands);
+        assert!(incoming_on.cursor_commands);
+        assert!(incoming_on.grok_commands);
         assert!(incoming_on.logged);
-        assert_eq!(external_ai_disconnects(&all_off, &incoming_on), [false; 4]);
+        assert_eq!(external_ai_disconnects(&all_off, &incoming_on), [false; 6]);
 
-        let all_on = Config { hooked: true, logged: true, agent: true, plugged: true, commands: true, ..Config::default() };
+        let all_on = Config { hooked: true, logged: true, agent: true, plugged: true, cursor: true, grok: true, commands: true, ..Config::default() };
         let mut incoming_off = all_off.clone();
         apply_external_ai_consent(&all_on, &mut incoming_off);
-        assert_eq!(external_ai_disconnects(&all_on, &incoming_off), [true; 4]);
+        assert_eq!(external_ai_disconnects(&all_on, &incoming_off), [true; 6]);
         assert_eq!(
             external_ai_disconnects(&all_on, &Config { hooked: false, logged: true, agent: true, ..all_on.clone() }),
-            [true, false, false, false],
+            [true, false, false, false, false, false],
         );
     }
 
